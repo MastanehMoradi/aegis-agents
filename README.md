@@ -1,42 +1,49 @@
-# Aegis Agent
+# Aegis Agent – Multi-Agent Workflow
 
-A Python agent application using a `src` layout.
+A LangGraph workflow in which specialised agents investigate an incident,
+diagnose it, and propose (but never execute) remediation.
 
-## Project structure
-
-```text
-src/aegis/    Application package
-tests/        Test suite
+```mermaid
+flowchart LR
+  START --> investigate --> diagnose
+  diagnose -- inconclusive --> finish
+  diagnose -- probable / confirmed --> plan --> finish --> END
 ```
+
+| Agent | Input | Output |
+|---|---|---|
+| `InvestigationAgent` | incident ID | `InvestigationReport` (evidence with IDs) |
+| `LLMDiagnosisAgent` / `RuleBasedDiagnosisAgent` | `InvestigationReport` | `DiagnosisReport` |
+| `PlanningAgent` | `DiagnosisReport` + `InvestigationReport` | `RemediationPlan` |
+
+Final `status`: `needs_more_investigation`, `awaiting_approval`, or `completed`.
+
+## Setup
+
+```bash
+python -m venv .venv
+.venv\Scripts\activate
+python -m pip install -e ".[dev]"
+```
+
+Create `.env` with `OPENAI_API_KEY=...` (optional: `AEGIS_CHAT_MODEL`).
 
 ## Run
 
 ```bash
-python -m aegis.main
+aegis INC-4821             # LLM diagnosis
+aegis INC-4821 --offline   # rule-based diagnosis, no API calls
+python -m pytest
 ```
 
-For local development, create a virtual environment and install the package in editable mode:
+## Layout
 
-```bash
-python -m pip install -e .
+```text
+src/aegis/
+  main.py                      CLI, wires agents into the workflow
+  graph/multi_agent_workflow.py MultiAgentWorkflow (LangGraph)
+  graph/state.py               MultiAgentState
+  agents/                      Agents and their report models
+  tools/                       Tool registry and mock incident/monitoring tools
+  security/policy.py           Risk-based tool policy
 ```
-
-
-
-
-
-
-
-
-
-
-
-Define the responsibilities
-Component	Responsibility	Backend analogy
-Agent	Runs the investigation loop	Application service
-Planner	Produces an investigation plan	Business planning component
-ToolRegistry	Finds tools, validates arguments, executes them	Dispatcher plus validated service calls
-ToolPolicy	Allows or rejects tool execution	Authorization/policy layer
-RAG service	Retrieves relevant runbooks	Search service
-MemoryRepository	Persists past incidents	Repository / DAO
-Evaluation	Measures agent quality	Automated test and quality gates

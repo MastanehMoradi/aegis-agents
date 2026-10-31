@@ -5,22 +5,27 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "aegis-agent"
 version = "0.1.0"
-description = "Autonomous AI incident response platform"
+description = "Multi-agent incident investigation workflow built with LangGraph"
+readme = "README.md"
 requires-python = ">=3.12"
-
 dependencies = [
-    "openai",
+    "pydantic>=2",
     "python-dotenv",
-    "pydantic",
     "langchain",
+    "langchain-core",
     "langchain-openai",
+    "langgraph",
 ]
 
-[tool.setuptools.packages.find]
-where = ["src"]
+[project.optional-dependencies]
+dev = ["pytest>=8"]
 
 [project.scripts]
 aegis = "aegis.main:main"
 
+[tool.setuptools.packages.find]
+where = ["src"]
 
-
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]

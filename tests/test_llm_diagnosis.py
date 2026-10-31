@@ -1,16 +1,14 @@
+import pytest
+
+from aegis.agents.llm_diagnosis import LLMDiagnosisAgent
 from aegis.agents.models import (
+    DiagnosisReport,
     EvidenceItem,
     InvestigationReport,
-    DiagnosisReport,
-)
-
-from aegis.agents.llm_diagnosis import (
-    LLMDiagnosisAgent,
 )
 
 
 class FakeStructuredModel:
-
     def __init__(self, response):
         self.response = response
 
@@ -19,7 +17,6 @@ class FakeStructuredModel:
 
 
 def make_investigation_report():
-
     return InvestigationReport(
         incident_id="INC-4821",
         service_name="payment-service",
@@ -39,36 +36,25 @@ def make_investigation_report():
                 confidence=1.0,
             ),
         ],
-        unknowns=[],
         investigation_summary="Payment service is degraded.",
     )
 
 
+def make_agent(response):
+    return LLMDiagnosisAgent(structured_model=FakeStructuredModel(response))
+
+
 def test_diagnosis_with_valid_evidence():
-
-    report = make_investigation_report()
-
-    fake_response = DiagnosisReport(
+    response = DiagnosisReport(
         incident_id="INC-4821",
         suspected_root_cause="Database connection pool exhaustion",
-        supporting_evidence=[
-            "The logs indicate connection pool exhaustion."
-        ],
-        supporting_evidence_ids=[
-            "metrics-1",
-            "logs-1",
-        ],
+        supporting_evidence=["The logs indicate connection pool exhaustion."],
+        supporting_evidence_ids=["metrics-1", "logs-1"],
         confidence=0.85,
         status="probable",
     )
 
-    fake_model = FakeStructuredModel(fake_response)
-
-    agent = LLMDiagnosisAgent(
-        structured_model=fake_model
-    )
-
-    result = agent.diagnose(report)
+    result = make_agent(response).diagnose(make_investigation_report())
 
     assert result.status == "probable"
     assert result.incident_id == "INC-4821"
@@ -76,10 +62,7 @@ def test_diagnosis_with_valid_evidence():
 
 
 def test_diagnosis_rejects_unknown_evidence():
-
-    report = make_investigation_report()
-
-    fake_response = DiagnosisReport(
+    response = DiagnosisReport(
         incident_id="INC-4821",
         suspected_root_cause="Database issue",
         supporting_evidence_ids=["invented-evidence"],
@@ -87,34 +70,17 @@ def test_diagnosis_rejects_unknown_evidence():
         status="probable",
     )
 
-    agent = LLMDiagnosisAgent(
-        structured_model=FakeStructuredModel(fake_response)
-    )
-
-    try:
-        agent.diagnose(report)
-        assert False, "Expected ValueError"
-    except ValueError as exc:
-        assert "unknown evidence IDs" in str(exc)
+    with pytest.raises(ValueError, match="unknown evidence IDs"):
+        make_agent(response).diagnose(make_investigation_report())
 
 
 def test_diagnosis_rejects_wrong_incident():
-
-    report = make_investigation_report()
-
-    fake_response = DiagnosisReport(
+    response = DiagnosisReport(
         incident_id="INC-1001",
         suspected_root_cause="Database issue",
         confidence=0.9,
         status="probable",
     )
 
-    agent = LLMDiagnosisAgent(
-        structured_model=FakeStructuredModel(fake_response)
-    )
-
-    try:
-        agent.diagnose(report)
-        assert False, "Expected ValueError"
-    except ValueError as exc:
-        assert "incident ID" in str(exc)
+    with pytest.raises(ValueError, match="incident ID"):
+        make_agent(response).diagnose(make_investigation_report())

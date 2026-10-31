@@ -1,49 +1,22 @@
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 
-class GetIncidentArguments(BaseModel):
-    incident_id: str = Field(
-        min_length=1,
-        max_length=50,
-    )
+class ToolArguments(BaseModel):
+    model_config = ConfigDict(extra="forbid")
 
 
-class GetServiceHealthArguments(BaseModel):
-    service_name: str = Field(
-        min_length=1,
-        max_length=100,
-    )
+class GetIncidentArguments(ToolArguments):
+    incident_id: str = Field(min_length=1, max_length=50)
 
 
-class SearchLogsArguments(BaseModel):
-    service_name: str = Field(
-        min_length=1,
-        max_length=100,
-    )
-
-    level: str = Field(
-        min_length=1,
-        max_length=20,
-    )
-
-
-class GetMetricsArguments(BaseModel):
-    service_name: str = Field(
-        min_length=1,
-        max_length=100,
-    )
-
-
-class SearchRunbooksArguments(BaseModel):
-    model_config = {"extra": "forbid"}
-    query: str = Field(min_length=3, max_length=500)
+class GetServiceHealthArguments(ToolArguments):
     service_name: str = Field(min_length=1, max_length=100)
 
 
-class SearchIncidentMemoryArguments(BaseModel):
-    model_config = {"extra": "forbid"}
+class GetMetricsArguments(ToolArguments):
+    service_name: str = Field(min_length=1, max_length=100)
 
-    service_name: str = Field(
-        min_length=1,
-        max_length=100,
-    )
+
+class SearchLogsArguments(ToolArguments):
+    service_name: str = Field(min_length=1, max_length=100)
+    query: str = Field(min_length=1, max_length=200)
