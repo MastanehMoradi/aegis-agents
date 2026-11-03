@@ -1,0 +1,25 @@
+def test_retrieve_memory_before_diagnosis():
+
+    memory_store = FakeMemoryStore()
+
+    workflow = create_workflow(
+        memory_store=memory_store
+    )
+
+    result = workflow.invoke({
+        "incident_id": "INC-4821",
+        "investigation": {
+            "incident_id": "INC-4821",
+            "service_name": "payment-service",
+            "evidence": [
+                {
+                    "evidence_id": "E1",
+                    "source": "logs",
+                    "description": "Database connection pool exhausted",
+                    "confidence": 0.95
+                }
+            ]
+        }
+    })
+
+    assert "historical_memories" in result

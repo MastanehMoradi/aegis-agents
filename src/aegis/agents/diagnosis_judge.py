@@ -1,0 +1,77 @@
+from langchain_openai import ChatOpenAI
+
+from aegis.evaluation.models import DiagnosisEvaluation
+
+
+class DiagnosisJudge:
+
+    def __init__(self, model: str):
+
+        self.llm = ChatOpenAI(
+            model=model,
+            temperature=0,
+        ).with_structured_output(
+            DiagnosisEvaluation
+        )
+
+    def evaluate(
+        self,
+        investigation: dict,
+        retrieval_context: str,
+        diagnosis: dict,
+    ) -> DiagnosisEvaluation:
+
+        system_prompt = """
+You are an independent evaluator of AI-generated
+incident diagnoses.
+
+Your job is to evaluate the quality of a diagnosis,
+not to produce a new diagnosis.
+
+Evaluate five dimensions:
+
+1. Evidence grounding:
+   Are root-cause claims supported by current evidence?
+
+2. Logical consistency:
+   Does the reasoning follow from the observations?
+
+3. Retrieval usage:
+   Is historical information used as supporting context
+   rather than proof of the current incident?
+
+4. Confidence calibration:
+   Is the reported confidence justified?
+
+5. Completeness:
+   Are important unknowns and missing evidence acknowledged?
+
+Important rules:
+
+- Never assume that a diagnosis is correct simply because
+  its confidence score is high.
+- Do not treat historical incidents as current evidence.
+- Penalize unsupported causal conclusions.
+- A diagnosis with no sufficient evidence should not
+  be accepted as confirmed.
+- Explain each score.
+- Return a structured evaluation.
+"""
+
+        user_prompt = f"""
+CURRENT INVESTIGATION:
+{investigation}
+
+RETRIEVED CONTEXT:
+{retrieval_context}
+
+PROPOSED DIAGNOSIS:
+{diagnosis}
+
+Evaluate this diagnosis independently.
+"""
+
+        return self.llm.invoke([
+            ("system", system_prompt),
+            ("user", user_prompt),
+        ])

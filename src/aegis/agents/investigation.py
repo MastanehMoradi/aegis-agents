@@ -95,3 +95,16 @@ class InvestigationAgent:
                 for key, (name, arguments) in requests.items()
             }
             return {key: future.result() for key, future in futures.items()}
+
+
+    def retrieve_historical_memory(
+        incident_id: str,
+        service_name: str,
+        symptoms: list[str],
+        memory_store,
+    ):
+        return memory_store.search_by_symptoms(
+            service_name=service_name,
+            symptoms=symptoms,
+            limit=5,
+        )

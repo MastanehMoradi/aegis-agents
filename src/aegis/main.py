@@ -12,26 +12,60 @@ from aegis.agents.llm_diagnosis import LLMDiagnosisAgent
 from aegis.agents.planning import PlanningAgent
 from aegis.graph.multi_agent_workflow import Diagnoser, MultiAgentWorkflow
 from aegis.tools.registry import create_default_registry
+from aegis.memory.incident_memory import IncidentMemoryStore
+
+from aegis.graph.memory_nodes import MemoryNodes
+
+from aegis.retrieval.planner import RetrievalPlanner, RuleBasedRetrievalPlanner
+from aegis.retrieval.executor import RetrievalExecutor
+from aegis.retrieval.evaluator import RetrievalEvaluator
+from aegis.tools.runbook_tools import search_runbooks
+
+
 
 DEFAULT_MODEL = "gpt-4.1-mini"
 
 
 def build_workflow(*, offline: bool = False) -> MultiAgentWorkflow:
-    diagnosis_agent: Diagnoser
 
     if offline:
         diagnosis_agent = RuleBasedDiagnosisAgent()
+        retrieval_planner = RuleBasedRetrievalPlanner()
     else:
         diagnosis_agent = LLMDiagnosisAgent(
             model=os.getenv("AEGIS_CHAT_MODEL", DEFAULT_MODEL)
         )
 
-    return MultiAgentWorkflow(
-        investigation_agent=InvestigationAgent(create_default_registry()),
-        diagnosis_agent=diagnosis_agent,
-        planning_agent=PlanningAgent(),
+        retrieval_planner = RetrievalPlanner(
+            model=os.getenv("AEGIS_CHAT_MODEL", DEFAULT_MODEL)
+        )
+
+    memory_store = IncidentMemoryStore(
+        db_path="aegis_memory.db"
     )
 
+    memory_nodes = MemoryNodes(
+        memory_store=memory_store
+    )
+
+    retrieval_executor = RetrievalExecutor(
+        search_runbooks=search_runbooks,
+        memory_store=memory_store
+    )
+
+    retrieval_evaluator = RetrievalEvaluator()
+
+    return MultiAgentWorkflow(
+        investigation_agent=InvestigationAgent(
+            create_default_registry()
+        ),
+        diagnosis_agent=diagnosis_agent,
+        planning_agent=PlanningAgent(),
+        memory_nodes=memory_nodes,
+        retrieval_planner=retrieval_planner,
+        retrieval_executor=retrieval_executor,
+        retrieval_evaluator=retrieval_evaluator,
+    )
 
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(

@@ -1,0 +1,6 @@
+def search_runbooks(
+    query: str,
+    service_name: str,
+    top_k: int = 5
+):
+    # Your existing semantic/hybrid retrieval implementation
