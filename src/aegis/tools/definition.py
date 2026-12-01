@@ -14,3 +14,4 @@ class ToolDefinition:
     function: Callable[..., dict[str, Any]]
     argument_model: type[BaseModel]
     risk: RiskLevel = "low"
+

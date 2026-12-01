@@ -1,49 +1,64 @@
-# Aegis Agent – Multi-Agent Workflow
+# Aegis — Autonomous AI Incident Response Platform
 
-A LangGraph workflow in which specialised agents investigate an incident,
-diagnose it, and propose (but never execute) remediation.
+Aegis is an AI-powered incident investigation platform designed to help engineering and operations teams identify software failures, retrieve relevant operational knowledge, generate evidence-based diagnoses, and recommend safe remediation actions.
 
-```mermaid
-flowchart LR
-  START --> investigate --> diagnose
-  diagnose -- inconclusive --> finish
-  diagnose -- probable / confirmed --> plan --> finish --> END
-```
+## Problem
 
-| Agent | Input | Output |
-|---|---|---|
-| `InvestigationAgent` | incident ID | `InvestigationReport` (evidence with IDs) |
-| `LLMDiagnosisAgent` / `RuleBasedDiagnosisAgent` | `InvestigationReport` | `DiagnosisReport` |
-| `PlanningAgent` | `DiagnosisReport` + `InvestigationReport` | `RemediationPlan` |
+Production incidents often require engineers to correlate logs, metrics, deployment history, runbooks, and historical incidents across multiple systems. This process can be time-consuming and requires significant operational knowledge.
 
-Final `status`: `needs_more_investigation`, `awaiting_approval`, or `completed`.
+Aegis explores how agentic AI can assist with this process while preserving human oversight and deterministic security controls.
 
-## Setup
+## Architecture
 
-```bash
-python -m venv .venv
-.venv\Scripts\activate
-python -m pip install -e ".[dev]"
-```
+Aegis combines:
 
-Create `.env` with `OPENAI_API_KEY=...` (optional: `AEGIS_CHAT_MODEL`).
+- **Agent orchestration:** LangGraph-based stateful workflows.
+- **LLM reasoning:** Structured diagnosis and remediation planning.
+- **Agentic RAG:** Hybrid retrieval, evidence evaluation, and reranking.
+- **Multi-agent collaboration:** Specialized investigation and coordinated findings.
+- **Tool integration:** Local tools and Model Context Protocol (MCP).
+- **Memory:** Historical incident retrieval and persistent workflow state.
+- **Security:** Tenant isolation, input validation, tool authorization, and human approval.
+- **Evaluation:** Golden datasets, retrieval metrics, diagnosis evaluation, and adversarial testing.
+- **Backend:** Python, FastAPI, asynchronous execution, and Docker.
+- **Cloud architecture:** AWS-oriented deployment design.
 
-## Run
+## Example workflow
 
-```bash
-aegis INC-4821             # LLM diagnosis
-aegis INC-4821 --offline   # rule-based diagnosis, no API calls
-python -m pytest
-```
+1. Receive an incident.
+2. Collect relevant operational evidence.
+3. Retrieve historical incidents and runbooks.
+4. Coordinate specialized investigations.
+5. Generate and validate a structured diagnosis.
+6. Propose a remediation plan.
+7. Request human approval for sensitive actions.
+8. Execute permitted actions through controlled tools.
+9. Verify the operational outcome.
 
-## Layout
+## Engineering principles
 
-```text
-src/aegis/
-  main.py                      CLI, wires agents into the workflow
-  graph/multi_agent_workflow.py MultiAgentWorkflow (LangGraph)
-  graph/state.py               MultiAgentState
-  agents/                      Agents and their report models
-  tools/                       Tool registry and mock incident/monitoring tools
-  security/policy.py           Risk-based tool policy
-```
+- Evidence-grounded reasoning.
+- Explicit trust boundaries for external content.
+- Deterministic authorization outside the LLM.
+- Human approval for high-risk operations.
+- Idempotent external execution.
+- Observable and recoverable workflows.
+- Measurable evaluation rather than relying on plausible model responses.
+
+## Evaluation
+
+Evaluation uses representative incident scenarios and measures retrieval quality, diagnosis quality, evidence validity, tool selection, operational reliability, and security behavior.
+
+**Evaluation results:** To be populated with measured results from the project's evaluation suite.
+
+## Limitations
+
+Aegis is an engineering project exploring production-oriented agentic AI architecture. Simulated integrations, unimplemented components, and deployment assumptions are documented explicitly rather than presented as production capabilities.
+
+## Future improvements
+
+- Production monitoring and ticketing integrations.
+- Distributed worker scaling.
+- Advanced retrieval benchmarking.
+- More comprehensive adversarial testing.
+- Production deployment and operational evaluation.

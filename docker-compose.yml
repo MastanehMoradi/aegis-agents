@@ -1,0 +1,25 @@
+
+services:
+  aegis-api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+
+    container_name: aegis-api
+
+    ports:
+      - "8000:8000"
+
+    env_file:
+      - .env
+
+    environment:
+      DATABASE_PATH: /app/data/aegis.db
+
+    volumes:
+      - aegis-data:/app/data
+
+    restart: unless-stopped
+
+volumes:
+  aegis-data:

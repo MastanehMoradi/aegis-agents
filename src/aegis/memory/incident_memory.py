@@ -19,11 +19,13 @@ class IncidentMemoryStore:
 
             connection.execute("""
                 CREATE TABLE IF NOT EXISTS incident_memory (
+                    tenant_id TEXT NOT NULL,
                     incident_id TEXT PRIMARY KEY,
                     service_name TEXT NOT NULL,
                     memory_json TEXT NOT NULL,
-                    resolved_at TEXT NOT NULL
-                )
+                    resolved_at TEXT NOT NULL2,
+                
+                 PRIMARY KEY (tenant_id, incident_id)
             """)
 
     def save(self, memory: IncidentMemory):
@@ -34,33 +36,40 @@ class IncidentMemoryStore:
 
             connection.execute("""
                 INSERT INTO incident_memory (
+                    tenant_id,
                     incident_id,
                     service_name,
                     memory_json,
                     resolved_at
                 )
-                VALUES (?, ?, ?, ?)
-                ON CONFLICT(incident_id)
+                VALUES (?, ?, ?, ?, ?)
+                ON CONFLICT (tenant_id, incident_id)
                 DO UPDATE SET
                     service_name = excluded.service_name,
                     memory_json = excluded.memory_json,
                     resolved_at = excluded.resolved_at
             """, (
+                memory.tenant_id,
                 memory.incident_id,
                 memory.service_name,
                 serialized,
                 memory.resolved_at.isoformat(),
             ))
 
-    def get(self, incident_id: str):
+    def get(
+        self,
+        tenant_id: str,
+        incident_id: str,
+    ):
 
         with self._connect() as connection:
 
             row = connection.execute("""
                 SELECT memory_json
-                FROM incident_memory
-                WHERE incident_id = ?
-            """, (incident_id,)).fetchone()
+                FROM incident_memories
+                WHERE tenant_id = ?
+                AND incident_id = ?
+            """, (tenant_id, incident_id),).fetchone()
 
         if row is None:
             return None
@@ -69,19 +78,19 @@ class IncidentMemoryStore:
 
     def list_by_service(
         self,
+        tenant_id: str,
         service_name: str,
-        limit: int = 10,
     ):
-
-        with self._connect() as connection:
-
-            rows = connection.execute("""
-                SELECT memory_json
-                FROM incident_memory
-                WHERE service_name = ?
-                ORDER BY resolved_at DESC
-                LIMIT ?
-            """, (service_name, limit)).fetchall()
+        rows = self.connection.execute(
+            """
+            SELECT memory_json
+            FROM incident_memories
+            WHERE tenant_id = ?
+            AND service_name = ?
+            ORDER BY resolved_at DESC
+            """,
+            (tenant_id, service_name),
+        ).fetchall()
 
         return [
             IncidentMemory.model_validate_json(row[0])

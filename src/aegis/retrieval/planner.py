@@ -1,6 +1,8 @@
-from langchain_openai import ChatOpenAI
+from aegis.llm.router import LLMRouter
+from aegis.llm.schemas import TaskType
+from aegis.reliability.token_budget import TokenBudget
+from aegis.retrieval.models import RetrievalPlan, RetrievalQuery
 
-from aegis.retrieval.models import RetrievalPlan
 
 
 SYSTEM_PROMPT = """
@@ -34,19 +36,21 @@ Rules:
 
 class RetrievalPlanner:
 
-    def __init__(self, model: str = "gpt-4.1-mini"):
-        self.llm = ChatOpenAI(
-            model=model,
-            temperature=0
-        ).with_structured_output(RetrievalPlan)
+    def __init__(
+        self,
+        llm_router: LLMRouter,
+        token_budget: TokenBudget | None = None,
+    ):
+        self.llm_router = llm_router
+        self.token_budget = token_budget
 
-    def create_plan(
+    async def create_plan(
         self,
         incident: dict,
         investigation: dict
     ) -> RetrievalPlan:
 
-        response = self.llm.invoke([
+        messages = [
             ("system", SYSTEM_PROMPT),
             (
                 "human",
@@ -59,18 +63,22 @@ class RetrievalPlanner:
 
                 Create a retrieval plan.
                 """
+            ),
+        ]
+
+        response = await self.llm_router.ainvoke(
+            messages,
+            task=TaskType.RETRIEVAL_PLANNING,
+            budget=self.token_budget,
+            response_schema=RetrievalPlan,
+        )
+
+        if response.parsing_error is not None:
+            raise ValueError(
+                f"Invalid retrieval plan: {response.parsing_error}"
             )
-        ])
 
-        return response
-
-
-
-
-from aegis.retrieval.models import (
-    RetrievalPlan,
-    RetrievalQuery,
-)
+        return response.content
 
 
 class RuleBasedRetrievalPlanner:

@@ -48,3 +48,28 @@ class RemediationPlan(BaseModel):
     diagnosis: str
     actions: list[RemediationAction] = Field(default_factory=list)
     requires_human_approval: bool = True
+
+class SpecialistFinding(BaseModel):
+    task_id: str
+    agent_name: str
+    status: str
+
+    observations: list[str] = Field(
+        default_factory=list
+    )
+
+    evidence_ids: list[str] = Field(
+        default_factory=list
+    )
+
+    suspected_causes: list[str] = Field(
+        default_factory=list
+    )
+
+    confidence: float = Field(
+        ge=0,
+        le=1,
+        default=0.0,
+    )
+
+    error: str | None = None

@@ -33,6 +33,9 @@ class ToolRegistry:
 
         return tool
 
+    def list_tools(self) -> list[ToolDefinition]:
+        return list(self._tools.values())
+
     def execute(
         self,
         name: str,

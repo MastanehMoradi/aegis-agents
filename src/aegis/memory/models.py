@@ -5,6 +5,7 @@ from pydantic import BaseModel, Field
 
 class IncidentMemory(BaseModel):
 
+    tenant_id: str
     incident_id: str
     service_name: str
 

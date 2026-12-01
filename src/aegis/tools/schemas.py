@@ -20,3 +20,10 @@ class GetMetricsArguments(ToolArguments):
 class SearchLogsArguments(ToolArguments):
     service_name: str = Field(min_length=1, max_length=100)
     query: str = Field(min_length=1, max_length=200)
+
+
+class SearchIncidentHistoryInput(BaseModel):
+
+    incident_id: str = Field(
+        description="Unique incident identifier"
+    )

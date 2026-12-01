@@ -1,0 +1,51 @@
+models:
+
+  diagnosis:
+
+    provider: openai
+
+    model_name: model-a
+
+    temperature: 0.0
+
+    max_tokens: 2000
+
+    timeout_seconds: 30
+
+    prompt_id: diagnosis
+
+    prompt_version: v2
+
+
+  retrieval_planning:
+
+    provider: openai
+
+    model_name: model-a
+
+    temperature: 0.0
+
+    max_tokens: 1500
+
+    timeout_seconds: 30
+
+    prompt_id: retrieval
+
+    prompt_version: v1
+
+
+  tool_planning:
+
+    provider: anthropic
+
+    model_name: model-b
+
+    temperature: 0.0
+
+    max_tokens: 2000
+
+    timeout_seconds: 30
+
+    prompt_id: planning
+
+    prompt_version: v1
