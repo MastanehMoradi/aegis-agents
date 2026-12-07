@@ -66,6 +66,8 @@ How to read them:
 - With LLM agents, latency is dominated by provider calls, which are I/O-bound and overlap well.
   Concurrency is then limited by the per-provider `max_concurrent` and `requests_per_minute`
   settings in [`config/models.yaml`](../config/models.yaml).
+- Absolute numbers depend on the machine and vary by roughly ±30% between runs on a laptop. Compare
+  runs from the same CI runner rather than across machines.
 
 ## Reproduce
 

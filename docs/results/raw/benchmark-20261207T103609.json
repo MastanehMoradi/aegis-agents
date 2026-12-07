@@ -1,0 +1,55 @@
+{
+  "started_at": "2026-12-07 10:36 UTC",
+  "git_commit": "396e978f45cd37e3bd6214288ab1b7bf8d2c52c4",
+  "mode": "offline (rule-based agents)",
+  "dataset": "datasets/evaluation/core/incident_eval.jsonl",
+  "environment": {
+    "python": "3.14.6",
+    "platform": "Windows-11",
+    "cpu_count": 12
+  },
+  "levels": [
+    {
+      "concurrency": 1,
+      "runs": 48,
+      "errors": 0,
+      "duration_s": 0.5219604000158142,
+      "throughput_per_s": 91.96099933739362,
+      "latency_ms": {
+        "mean": 10.857149999840962,
+        "p50": 9.776050006621517,
+        "p95": 21.83411498990608,
+        "p99": 31.183009998640053,
+        "max": 34.92750000441447
+      }
+    },
+    {
+      "concurrency": 4,
+      "runs": 48,
+      "errors": 0,
+      "duration_s": 0.6694952999823727,
+      "throughput_per_s": 71.69579831443747,
+      "latency_ms": {
+        "mean": 54.266029169108755,
+        "p50": 47.37539999769069,
+        "p95": 102.72195000579812,
+        "p99": 113.07638100814074,
+        "max": 114.8801000090316
+      }
+    },
+    {
+      "concurrency": 16,
+      "runs": 48,
+      "errors": 0,
+      "duration_s": 0.41563659999519587,
+      "throughput_per_s": 115.4854986316287,
+      "latency_ms": {
+        "mean": 126.29053750000215,
+        "p50": 124.9746500106994,
+        "p95": 171.0814549936913,
+        "p99": 181.62060399627083,
+        "max": 189.72659998689778
+      }
+    }
+  ]
+}
