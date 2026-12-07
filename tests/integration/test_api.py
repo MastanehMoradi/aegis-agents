@@ -43,6 +43,14 @@ def test_health(client):
     assert body["offline"] is True
 
 
+def test_demo_page_is_served(client):
+    response = client.get("/")
+
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/html")
+    assert "Aegis" in response.text
+
+
 def test_investigation_approval_flow(client):
     assert create_incident(client).status_code == 201
 

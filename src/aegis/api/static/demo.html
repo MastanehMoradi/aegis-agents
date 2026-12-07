@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Aegis — Incident Response Demo</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root { --bg:#0f172a; --card:#1e293b; --text:#e2e8f0; --muted:#94a3b8; --accent:#38bdf8; --ok:#22c55e; --warn:#f59e0b; --bad:#ef4444; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, sans-serif; background:var(--bg); color:var(--text); }
+  header { padding:1rem 2rem; border-bottom:1px solid #334155; display:flex; justify-content:space-between; align-items:center; }
+  header h1 { margin:0; font-size:1.3rem; }
+  main { max-width:1000px; margin:0 auto; padding:1.5rem; display:grid; gap:1rem; }
+  section { background:var(--card); border-radius:10px; padding:1rem 1.25rem; }
+  h2 { margin:0 0 .75rem; font-size:1rem; color:var(--accent); }
+  label { display:block; font-size:.8rem; color:var(--muted); margin-bottom:.2rem; }
+  input, select, textarea { width:100%; padding:.45rem; border-radius:6px; border:1px solid #475569; background:#0f172a; color:var(--text); font:inherit; }
+  .row { display:grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap:.75rem; margin-bottom:.75rem; }
+  button { padding:.5rem 1rem; border:0; border-radius:6px; background:var(--accent); color:#0f172a; font-weight:600; cursor:pointer; }
+  button.ok { background:var(--ok); } button.bad { background:var(--bad); color:#fff; }
+  .badge { display:inline-block; padding:.15rem .6rem; border-radius:999px; font-size:.8rem; font-weight:600; background:#334155; }
+  .badge.completed { background:var(--ok); color:#0f172a; } .badge.awaiting_approval { background:var(--warn); color:#0f172a; }
+  .badge.failed, .badge.rejected { background:var(--bad); }
+  table { width:100%; border-collapse:collapse; font-size:.9rem; }
+  th, td { text-align:left; padding:.35rem .5rem; border-bottom:1px solid #334155; vertical-align:top; }
+  th { color:var(--muted); font-weight:500; width:30%; }
+  pre { background:#0f172a; padding:.75rem; border-radius:6px; overflow:auto; font-size:.8rem; max-height:300px; }
+  .muted { color:var(--muted); font-size:.85rem; }
+  .hidden { display:none; }
+  #log { white-space:pre-wrap; }
+</style>
+</head>
+<body>
+<header>
+  <h1>🛡️ Aegis — Incident Response Demo</h1>
+  <span id="health" class="muted">checking API…</span>
+</header>
+<main>
+  <section>
+    <h2>1. Identity (demo headers)</h2>
+    <div class="row">
+      <div><label for="tenant">Tenant</label><input id="tenant" value="default"></div>
+      <div><label for="operator">Operator user</label><input id="operator" value="alice"></div>
+      <div><label for="approver">Approver user</label><input id="approver" value="bob"></div>
+    </div>
+    <p class="muted">The operator starts investigations; a different approver must approve high-risk actions (separation of duties).</p>
+  </section>
+
+  <section>
+    <h2>2. Incident</h2>
+    <div class="row">
+      <div><label for="incidentId">Incident ID</label><input id="incidentId" value="INC-4821"></div>
+      <div><label for="service">Service</label><input id="service" value="payment-service"></div>
+      <div><label for="severity">Severity</label>
+        <select id="severity"><option>low</option><option>medium</option><option selected>high</option><option>critical</option></select>
+      </div>
+    </div>
+    <div class="row"><div><label for="description">Description</label><textarea id="description" rows="2">Payments failing with HTTP 500</textarea></div></div>
+    <button id="createBtn">Create incident</button>
+    <button id="investigateBtn">Start investigation</button>
+    <p class="muted"><code>INC-4821</code> (payment-service) and <code>INC-1001</code> (user-service) are pre-seeded for the <code>default</code> tenant.</p>
+  </section>
+
+  <section id="jobSection" class="hidden">
+    <h2>3. Investigation job <span id="jobStatus" class="badge"></span></h2>
+    <table id="diagnosis"></table>
+    <h2 style="margin-top:1rem">Remediation plan</h2>
+    <table id="plan"></table>
+    <div id="approvalBox" class="hidden" style="margin-top:1rem">
+      <label for="comment">Approver comment</label>
+      <input id="comment" placeholder="optional">
+      <div style="margin-top:.5rem">
+        <button id="approveBtn" class="ok">Approve</button>
+        <button id="rejectBtn" class="bad">Reject</button>
+      </div>
+    </div>
+    <h2 style="margin-top:1rem">Executed actions</h2>
+    <table id="results"></table>
+    <details style="margin-top:1rem"><summary class="muted">Raw job JSON</summary><pre id="raw"></pre></details>
+  </section>
+
+  <section>
+    <h2>Activity</h2>
+    <pre id="log"></pre>
+  </section>
+</main>
+
+<script>
+// All API output is rendered with textContent: diagnosis text comes from tools/LLMs and is untrusted.
+const $ = (id) => document.getElementById(id);
+let currentJob = null;
+let pollTimer = null;
+
+function headers(role) {
+  const user = role === "incident_approver" ? $("approver").value : $("operator").value;
+  return { "X-Tenant-ID": $("tenant").value, "X-User-ID": user, "X-Roles": role, "Content-Type": "application/json" };
+}
+
+function log(message) {
+  $("log").textContent = `[${new Date().toLocaleTimeString()}] ${message}\n` + $("log").textContent;
+}
+
+async function call(method, path, role, body) {
+  const response = await fetch(path, { method, headers: headers(role), body: body ? JSON.stringify(body) : undefined });
+  const data = await response.json().catch(() => ({}));
+  log(`${method} ${path} → ${response.status}`);
+  if (!response.ok) throw new Error(data.detail ? JSON.stringify(data.detail) : response.statusText);
+  return data;
+}
+
+function fillTable(table, rows) {
+  table.replaceChildren();
+  if (!rows.length) {
+    const cell = table.insertRow().insertCell();
+    cell.className = "muted";
+    cell.textContent = "—";
+    return;
+  }
+  for (const [key, value] of rows) {
+    const tr = table.insertRow();
+    const th = document.createElement("th");
+    th.textContent = key;
+    tr.appendChild(th);
+    tr.insertCell().textContent = typeof value === "string" ? value : JSON.stringify(value);
+  }
+}
+
+function render(job) {
+  currentJob = job;
+  $("jobSection").classList.remove("hidden");
+  $("jobStatus").textContent = job.status;
+  $("jobStatus").className = `badge ${job.status}`;
+  $("raw").textContent = JSON.stringify(job, null, 2);
+
+  const summary = job.summary || {};
+  const d = summary.diagnosis;
+  fillTable($("diagnosis"), d ? [
+    ["Category", d.category],
+    ["Root cause", d.suspected_root_cause],
+    ["Severity", d.severity],
+    ["Confidence", `${Math.round(d.confidence * 100)}% (${d.status})`],
+    ["Evidence", (d.supporting_evidence || []).join("; ")],
+    ["Retrieved knowledge", (summary.retrieved_item_ids || []).join(", ")],
+  ] : []);
+
+  const plan = summary.remediation_plan;
+  fillTable($("plan"), plan ? (plan.actions || []).map((a) => [
+    `${a.tool_name} [${a.risk}${a.requires_approval ? ", needs approval" : ""}]`,
+    `${a.reason} — args: ${JSON.stringify(a.arguments)}`,
+  ]) : []);
+
+  fillTable($("results"), (summary.action_results || []).map((r) => [
+    `${r.tool_name} ${r.success === false ? "✗" : "✓"}`,
+    r.error || r.output || r.result || r,
+  ]));
+
+  $("approvalBox").classList.toggle("hidden", job.status !== "awaiting_approval");
+  if (job.error) log(`Job error: ${job.error}`);
+}
+
+async function poll() {
+  clearTimeout(pollTimer);
+  if (!currentJob) return;
+  try {
+    const job = await call("GET", `/jobs/${currentJob.job_id}`, "incident_operator");
+    render(job);
+    if (job.status === "pending" || job.status === "running") pollTimer = setTimeout(poll, 1000);
+  } catch (error) {
+    log(`Polling failed: ${error.message}`);
+  }
+}
+
+$("createBtn").onclick = async () => {
+  try {
+    const incident = await call("POST", "/incidents", "incident_operator", {
+      incident_id: $("incidentId").value,
+      service_name: $("service").value,
+      severity: $("severity").value,
+      description: $("description").value,
+    });
+    log(`Created ${incident.incident_id}`);
+  } catch (error) { log(`Create failed: ${error.message}`); }
+};
+
+$("investigateBtn").onclick = async () => {
+  try {
+    const job = await call("POST", `/incidents/${encodeURIComponent($("incidentId").value)}/investigations`, "incident_operator");
+    log(`Investigation job ${job.job_id} started`);
+    render(job);
+    poll();
+  } catch (error) { log(`Investigation failed: ${error.message}`); }
+};
+
+async function decide(approved) {
+  try {
+    const decision = await call("POST", `/approvals/${currentJob.approval_id}/decision`, "incident_approver", {
+      approved, comment: $("comment").value || null,
+    });
+    log(`Approval ${decision.status} by ${$("approver").value}`);
+  } catch (error) { log(`Decision failed: ${error.message}`); }
+  poll();
+}
+$("approveBtn").onclick = () => decide(true);
+$("rejectBtn").onclick = () => decide(false);
+
+fetch("/health").then((r) => r.json()).then((h) => {
+  $("health").textContent = `API ${h.version} · ${h.offline ? "offline (deterministic agents)" : `${h.llm_profiles} LLM profiles`} · ${h.tools} tools`;
+}).catch(() => { $("health").textContent = "API unreachable"; });
+</script>
+</body>
+</html>

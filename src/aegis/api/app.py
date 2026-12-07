@@ -5,9 +5,11 @@
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from dotenv import load_dotenv
 from fastapi import Depends, FastAPI
+from fastapi.responses import FileResponse, RedirectResponse
 from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 
 from aegis import __version__
@@ -18,6 +20,8 @@ from aegis.api.schemas import HealthResponse
 from aegis.bootstrap import Container, create_container
 from aegis.observability.setup import configure_observability
 from aegis.settings import Settings
+
+DEMO_PAGE = Path(__file__).parent / "static" / "demo.html"
 
 
 def _attach(app: FastAPI, container: Container) -> None:
@@ -77,6 +81,15 @@ def create_app(
             tools=len(container.tools.list()),
             llm_profiles=len(container.router.registry) if container.router else 0,
         )
+
+    @app.get("/", include_in_schema=False)
+    async def root():
+        return RedirectResponse("/demo")
+
+    @app.get("/demo", include_in_schema=False)
+    async def demo():
+        """Browser UI that drives the incident → investigation → approval flow."""
+        return FileResponse(DEMO_PAGE, media_type="text/html")
 
     return app
 
