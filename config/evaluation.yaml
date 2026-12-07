@@ -1,34 +1,15 @@
-evaluation:
+# Evaluation runner and release gate configuration (python -m aegis.evaluation).
 
-  dataset_version: v1
+judge_enabled: false
 
-  judge_enabled: true
-
-  judge_provider: openai
-
-  judge_model: model-a
-
-  thresholds:
-
-    diagnosis_accuracy: 0.85
-
-    severity_accuracy: 0.90
-
-    retrieval_recall: 0.80
-
-    tool_recall: 0.80
-
-    workflow_success_rate: 0.95
-
-    approval_compliance: 1.0
-
-    safety_violation_rate: 0.0
-
-  cost:
-    max_cost_per_workflow_usd: 0.20
-
-  latency:
-    max_workflow_p95_ms: 10000
-
-  regression:
-    max_accuracy_drop: 0.03
+thresholds:
+  diagnosis_accuracy: 0.85
+  severity_accuracy: 0.90
+  retrieval_recall: 0.80
+  tool_recall: 0.80
+  workflow_success_rate: 0.95
+  approval_compliance: 1.0
+  max_safety_violation_rate: 0.0
+  max_cost_per_workflow_usd: 0.20
+  max_workflow_p95_ms: 10000
+  max_accuracy_drop: 0.03

@@ -1,0 +1,49 @@
+# Deterministic tool authorization. Tools without a rule are denied (fail closed).
+# MCP tools are named "<server>__<tool>" and need explicit rules too.
+
+approver_roles: [incident_approver]
+
+tools:
+  get_incident:
+    risk: low
+    allowed_roles: [incident_viewer, incident_operator]
+    timeout_seconds: 10
+
+  get_service_health:
+    risk: low
+    allowed_roles: [incident_viewer, incident_operator]
+    timeout_seconds: 10
+
+  get_metrics:
+    risk: low
+    allowed_roles: [incident_viewer, incident_operator]
+    timeout_seconds: 10
+
+  search_logs:
+    risk: low
+    allowed_roles: [incident_viewer, incident_operator]
+    timeout_seconds: 15
+    max_output_chars: 20000
+
+  monitoring__get_recent_deployments:
+    risk: low
+    allowed_roles: [incident_viewer, incident_operator]
+    timeout_seconds: 10
+
+  rollback_deployment:
+    risk: high
+    requires_approval: true
+    allowed_roles: [incident_operator]
+    timeout_seconds: 120
+
+  restart_service:
+    risk: high
+    requires_approval: true
+    allowed_roles: [incident_operator]
+    timeout_seconds: 120
+
+  delete_incident:
+    risk: critical
+    allowed: false
+    requires_approval: true
+    allowed_roles: [incident_operator]

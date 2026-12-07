@@ -1,189 +1,81 @@
-from uuid import uuid4
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from aegis.api.auth import get_principal
+from aegis.api.dependencies import get_container, get_jobs, get_runner
+from aegis.api.jobs import InvestigationJob, JobRunner, JobService
+from aegis.api.schemas import IncidentCreateRequest, IncidentResponse
+from aegis.bootstrap import Container
+from aegis.security.context import ExecutionContext
+from aegis.tools.builtin import Incident
 
-from aegis.api.dependencies import (
-    get_workflow,
-    get_incident_store,
-)
-from aegis.api.schemas import (
-    IncidentCreateRequest,
-    IncidentResponse,
-    InvestigationResponse,
-)
-from uuid import uuid4
+router = APIRouter(tags=["incidents"])
 
-from fastapi import (
-    APIRouter,
-    BackgroundTasks,
-    Depends,
-    HTTPException,
-    status,
-    Request,
-)
-
-from aegis.api.schemas import IncidentResponse
-
-router = APIRouter(prefix="/incidents", tags=["Incidents"])
+OPERATOR_ROLES = {"incident_operator"}
+VIEWER_ROLES = {"incident_viewer", "incident_operator", "incident_approver"}
 
 
-@router.post("/{incident_id}/investigate",
-             status_code=status.HTTP_202_ACCEPTED)
-async def investigate_incident(
-    incident_id: str,
-    background_tasks: BackgroundTasks,
-    request: Request,
+def _require(principal: ExecutionContext, roles: set[str]) -> None:
+    if not principal.roles & roles:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Insufficient role")
+
+
+@router.post("/incidents", response_model=IncidentResponse, status_code=status.HTTP_201_CREATED)
+async def create_incident(
+    body: IncidentCreateRequest,
+    principal: ExecutionContext = Depends(get_principal),
+    container: Container = Depends(get_container),
 ):
-
-    incident_store = request.app.state.incident_store
-    job_service = request.app.state.job_service
-    job_runner = request.app.state.job_runner
-
-    incident_record = incident_store.get(incident_id)
-
-    if incident_record is None:
-        raise HTTPException(
-            status_code=404,
-            detail="Incident not found",
-        )
-
-    job = job_service.create_job(incident_id)
-
-    trace_id = str(uuid4())
-
-    background_tasks.add_task(
-        job_runner.run,
-        job.job_id,
-        incident_id,
-        trace_id,
-    )
-
-    return {
-        "job_id": job.job_id,
-        "incident_id": incident_id,
-        "status": "pending",
-        "message": "Investigation accepted",
-    }
+    _require(principal, OPERATOR_ROLES)
+    try:
+        incident = container.incidents.add(principal.tenant_id, Incident(**body.model_dump()))
+    except ValueError:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Incident already exists") from None
+    return incident.model_dump()
 
 
-
-@router.get("/jobs/{job_id}")
-async def get_job_status(request: Request, job_id: str):
-
-    job_service = request.app.state.job_service
-
-    job = job_service.get_job(job_id)
-
-    if job is None:
-        raise HTTPException(
-            status_code=404,
-            detail="Job not found",
-        )
-
-    return job
+@router.get("/incidents/{incident_id}", response_model=IncidentResponse)
+async def get_incident(
+    incident_id: str,
+    principal: ExecutionContext = Depends(get_principal),
+    container: Container = Depends(get_container),
+):
+    _require(principal, VIEWER_ROLES)
+    incident = container.incidents.get(principal.tenant_id, incident_id)
+    if incident is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Incident not found")
+    return incident.model_dump()
 
 
 @router.post(
-    "",
-    response_model=IncidentResponse,
-    status_code=status.HTTP_201_CREATED,
+    "/incidents/{incident_id}/investigations",
+    response_model=InvestigationJob,
+    status_code=status.HTTP_202_ACCEPTED,
 )
-async def create_incident(
-    request: IncidentCreateRequest,
-    store: dict = Depends(get_incident_store),
-):
-    if request.incident_id in store:
-        raise HTTPException(
-            status_code=409,
-            detail="Incident already exists",
-        )
-
-    store[request.incident_id] = {
-        "incident": request.model_dump(),
-        "status": "created",
-        "result": None,
-    }
-
-    return IncidentResponse(
-        incident_id=request.incident_id,
-        status="created",
-        message="Incident created successfully",
-    )
-
-
-@router.get("/{incident_id}")
-async def get_incident(
+async def start_investigation(
     incident_id: str,
-    store: dict = Depends(get_incident_store),
+    background_tasks: BackgroundTasks,
+    principal: ExecutionContext = Depends(get_principal),
+    container: Container = Depends(get_container),
+    jobs: JobService = Depends(get_jobs),
+    runner: JobRunner = Depends(get_runner),
 ):
-    incident = store.get(incident_id)
+    _require(principal, OPERATOR_ROLES)
+    if container.incidents.get(principal.tenant_id, incident_id) is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Incident not found")
 
-    if incident is None:
-        raise HTTPException(
-            status_code=404,
-            detail="Incident not found",
-        )
-
-    return {
-        "incident_id": incident_id,
-        "status": incident["status"],
-        "result": incident["result"],
-    }
+    job = jobs.create(principal, incident_id)
+    background_tasks.add_task(runner.start, job, principal)
+    return job
 
 
-# @router.post(
-#     "/{incident_id}/investigate",
-#     response_model=InvestigationResponse,
-# )
-# async def investigate_incident(
-#     incident_id: str,
-#     store: dict = Depends(get_incident_store),
-#     workflow=Depends(get_workflow),
-# ):
-#     incident_record = store.get(incident_id)
-
-#     if incident_record is None:
-#         raise HTTPException(
-#             status_code=404,
-#             detail="Incident not found",
-#         )
-
-#     if incident_record["status"] == "investigating":
-#         raise HTTPException(
-#             status_code=409,
-#             detail="Incident investigation is already running",
-#         )
-
-#     trace_id = str(uuid4())
-
-#     incident_record["status"] = "investigating"
-
-#     # Adapt this initial state to the exact input contract
-#     # expected by your existing LangGraph workflow.
-#     initial_state = {
-#         "incident_id": incident_id,
-#         "trace_id": trace_id,
-#         "incident": incident_record["incident"],
-#     }
-
-#     try:
-#         result = await workflow.ainvoke(initial_state)
-
-#         incident_record["status"] = "completed"
-#         incident_record["result"] = result
-
-#         return InvestigationResponse(
-#             incident_id=incident_id,
-#             status="completed",
-#             diagnosis=result.get("diagnosis"),
-#         )
-
-#     except Exception:
-#         incident_record["status"] = "failed"
-
-#         # Log the exception internally; do not expose its
-#         # details or stack trace to the API client.
-#         raise HTTPException(
-#             status_code=500,
-#             detail="Incident investigation failed",
-#         )
+@router.get("/jobs/{job_id}", response_model=InvestigationJob)
+async def get_job(
+    job_id: str,
+    principal: ExecutionContext = Depends(get_principal),
+    jobs: JobService = Depends(get_jobs),
+):
+    _require(principal, VIEWER_ROLES)
+    job = jobs.get(job_id, principal.tenant_id)
+    if job is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Job not found")
+    return job

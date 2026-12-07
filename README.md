@@ -1,64 +1,197 @@
-# Aegis — Autonomous AI Incident Response Platform
+# Aegis — AI Incident Response Platform
 
-Aegis is an AI-powered incident investigation platform designed to help engineering and operations teams identify software failures, retrieve relevant operational knowledge, generate evidence-based diagnoses, and recommend safe remediation actions.
-
-## Problem
-
-Production incidents often require engineers to correlate logs, metrics, deployment history, runbooks, and historical incidents across multiple systems. This process can be time-consuming and requires significant operational knowledge.
-
-Aegis explores how agentic AI can assist with this process while preserving human oversight and deterministic security controls.
+Aegis investigates production incidents with a team of specialised agents, retrieves operational
+knowledge, produces an evidence-grounded diagnosis and proposes remediation that is only executed
+after human approval and deterministic security checks.
 
 ## Architecture
 
-Aegis combines:
+```mermaid
+flowchart TD
+    A[User / Incident API] --> B[FastAPI]
+    B --> C[LangGraph Workflow]
+    C --> D[Diagnosis Agent]
+    C --> E[Retrieval Agent]
+    C --> F[Planning Agent]
+    C --> G[Approval Workflow]
 
-- **Agent orchestration:** LangGraph-based stateful workflows.
-- **LLM reasoning:** Structured diagnosis and remediation planning.
-- **Agentic RAG:** Hybrid retrieval, evidence evaluation, and reranking.
-- **Multi-agent collaboration:** Specialized investigation and coordinated findings.
-- **Tool integration:** Local tools and Model Context Protocol (MCP).
-- **Memory:** Historical incident retrieval and persistent workflow state.
-- **Security:** Tenant isolation, input validation, tool authorization, and human approval.
-- **Evaluation:** Golden datasets, retrieval metrics, diagnosis evaluation, and adversarial testing.
-- **Backend:** Python, FastAPI, asynchronous execution, and Docker.
-- **Cloud architecture:** AWS-oriented deployment design.
+    D --> H[Model Router]
+    E --> H
+    F --> H
 
-## Example workflow
+    H --> I[Provider Registry]
+    I --> J[OpenAI]
+    I --> K[Anthropic]
+    I --> L[Gemini]
 
-1. Receive an incident.
-2. Collect relevant operational evidence.
-3. Retrieve historical incidents and runbooks.
-4. Coordinate specialized investigations.
-5. Generate and validate a structured diagnosis.
-6. Propose a remediation plan.
-7. Request human approval for sensitive actions.
-8. Execute permitted actions through controlled tools.
-9. Verify the operational outcome.
+    C --> M[Retrieval System]
+    M --> N[Vector / Graph / Structured Sources]
 
-## Engineering principles
+    G --> O[Secure Tool Executor]
+    O --> P[Tool Registry]
+    P --> Q[MCP Servers / External Tools]
 
-- Evidence-grounded reasoning.
-- Explicit trust boundaries for external content.
-- Deterministic authorization outside the LLM.
-- Human approval for high-risk operations.
-- Idempotent external execution.
-- Observable and recoverable workflows.
-- Measurable evaluation rather than relying on plausible model responses.
+    H --> R[Reliability Layer]
+    O --> R
 
-## Evaluation
+    R --> S[Timeouts]
+    R --> T[Retries]
+    R --> U[Rate Limits]
+    R --> V[Circuit Breakers]
+    R --> W[Token / Cost Budgets]
 
-Evaluation uses representative incident scenarios and measures retrieval quality, diagnosis quality, evidence validity, tool selection, operational reliability, and security behavior.
+    C --> X[Observability]
+    H --> X
+    M --> X
+    O --> X
 
-**Evaluation results:** To be populated with measured results from the project's evaluation suite.
+    X --> Y[Metrics]
+    X --> Z[Logs]
+    X --> AA[Traces]
+
+    AB[Evaluation Dataset] --> AC[Evaluation Runner]
+    AC --> AD[Quality Metrics]
+    AD --> AE[Release Gate]
+
+    AE --> AF[CI/CD]
+    AF --> AG[Staging]
+    AG --> AH[Canary / Shadow]
+    AH --> AI[Production]
+```
+
+| Component | Module |
+|---|---|
+| FastAPI (incidents, jobs, approvals) | [`aegis.api`](src/aegis/api) |
+| LangGraph workflow | [`aegis.workflow`](src/aegis/workflow/graph.py) |
+| Diagnosis / Retrieval / Planning agents | [`aegis.agents`](src/aegis/agents) |
+| Approval workflow | [`aegis.approvals`](src/aegis/approvals) |
+| Model router, provider registry, OpenAI / Anthropic / Gemini | [`aegis.llm`](src/aegis/llm) |
+| Retrieval system, vector / graph / structured sources | [`aegis.retrieval`](src/aegis/retrieval), [`aegis.memory`](src/aegis/memory) |
+| Secure tool executor, tool registry, MCP | [`aegis.tools`](src/aegis/tools), [`aegis.security`](src/aegis/security) |
+| Reliability layer | [`aegis.reliability`](src/aegis/reliability) |
+| Observability (OTel metrics, JSON logs, traces) | [`aegis.observability`](src/aegis/observability) |
+| Evaluation runner, quality metrics, release gate | [`aegis.evaluation`](src/aegis/evaluation) |
+| CI/CD → staging → canary/shadow → production | [`.github/workflows/ci.yml`](.github/workflows/ci.yml) |
+| Composition root (wires everything) | [`aegis.bootstrap`](src/aegis/bootstrap.py) |
+
+### Workflow
+
+```
+investigate → plan_retrieval → retrieve ─(insufficient)→ plan_retrieval
+            → diagnose → validate_diagnosis ─(invalid)→ diagnose (bounded revisions)
+            → plan_remediation → request_approval → await_approval (interrupt)
+            → execute_actions → finish
+```
+
+- **Investigate** collects read-only evidence (incident, health, metrics, logs and any MCP tools
+  such as recent deployments) through the secure tool executor.
+- **Retrieval agent** plans queries; the **retrieval system** searches runbooks (vector index),
+  service dependencies (graph) and resolved incidents (SQLite) with *trusted* tenant/service
+  filters, fuses results with reciprocal rank fusion and retries once if results are insufficient.
+- **Diagnosis agent** returns a structured `DiagnosisReport`; deterministic validation rejects
+  invented evidence IDs and requests a revision.
+- **Planning agent** proposes actions. Risk and approval requirements come from
+  [`config/tool_security.yaml`](config/tool_security.yaml), never from the model. Unknown or
+  forbidden tools are rejected.
+- High-risk actions pause the graph (LangGraph `interrupt`) until an approver decides. Approvals are
+  tenant-scoped, expire, enforce separation of duties and are bound to the exact tool and arguments.
+  Approved actions execute at most once.
+
+### Security controls
+
+- Tools fail closed: no rule in `tool_security.yaml` means denied (including MCP tools).
+- Role checks, schema validation of arguments, approval verification, per-tool timeouts.
+- Tool output and retrieved content is treated as untrusted: secrets are redacted, prompt-injection
+  patterns are flagged, content is truncated and wrapped in explicit untrusted-data delimiters.
+- Tenant isolation in the incident store, memory, retrieval filters, approvals and API jobs.
+
+### Reliability
+
+Each model profile and each tool has its own `ResilientExecutor`:
+circuit breaker → retries with backoff (idempotent calls only) → rate limit → concurrency limit →
+timeout. Every run has a token and USD budget, and LLM calls reserve tenant quota before calling a
+provider. The router falls back to the next suitable provider when one fails or returns invalid
+structured output.
+
+## Getting started
+
+```bash
+poetry install                      # or: pip install -e . && pip install pytest pytest-asyncio httpx
+cp .env.example .env                # add OPENAI_API_KEY (or ANTHROPIC/GOOGLE keys)
+
+aegis INC-4821 --offline            # deterministic agents, no LLM calls
+aegis INC-4821 --offline --approve  # approve and execute the rollback
+aegis INC-4821                      # LLM agents via the model router
+```
+
+Anthropic and Gemini need their optional extras: `pip install -e ".[anthropic,gemini]"`.
+
+### API
+
+```bash
+uvicorn aegis.api.app:app --port 8000        # or: docker compose up
+```
+
+Requests are authenticated with demo headers (`X-Tenant-ID`, `X-User-ID`, `X-Roles`), which must be
+replaced with real authentication before exposure.
+
+```bash
+H='-H X-Tenant-ID:default -H X-User-ID:alice -H X-Roles:incident_operator'
+curl -X POST localhost:8000/incidents/INC-4821/investigations $H     # -> job_id
+curl localhost:8000/jobs/<job_id> $H                                 # -> awaiting_approval + approval_id
+curl -X POST localhost:8000/approvals/<approval_id>/decision \
+     -H X-Tenant-ID:default -H X-User-ID:bob -H X-Roles:incident_approver \
+     -H 'Content-Type: application/json' -d '{"approved": true}'
+```
+
+### MCP
+
+```bash
+python -m aegis.mcp_servers.monitoring       # example read-only MCP server on :8001
+AEGIS_ENABLE_MCP=true aegis INC-4821 --offline
+```
+
+Servers are configured in [`config/mcp_servers.yaml`](config/mcp_servers.yaml); discovered tools are
+registered as `<server>__<tool>` and go through the same secure executor.
+
+## Configuration
+
+| File | Purpose |
+|---|---|
+| [`config/models.yaml`](config/models.yaml) | Model profiles (provider, capabilities, priority, pricing, reliability) and per-task routing policies with prompt versions |
+| [`config/tool_security.yaml`](config/tool_security.yaml) | Tool risk, roles, approval requirements, timeouts |
+| [`config/mcp_servers.yaml`](config/mcp_servers.yaml) | MCP servers to connect |
+| [`config/evaluation.yaml`](config/evaluation.yaml) | Release-gate thresholds |
+| [`prompts/`](prompts) | Versioned prompt templates |
+| [`.env.example`](.env.example) | Environment variables |
+
+## Evaluation and release gate
+
+```bash
+python -m aegis.evaluation --offline                                   # smoke dataset + gate
+python -m aegis.evaluation --dataset <file.jsonl> --baseline <previous.json>
+```
+
+The runner executes the real workflow for each case (approvals are always rejected, so evaluation
+never remediates), computes diagnosis/severity accuracy, retrieval recall, tool precision/recall,
+approval compliance, safety violations, cost and p95 latency, saves the experiment to
+`experiments/results/` and exits non-zero when the release gate fails. CI runs it before building
+the image; deployment then flows through staging → canary/shadow → production GitHub environments.
+
+`datasets/evaluation/smoke` matches the demo services and runs offline. `datasets/evaluation/v1`
+(traffic-camera scenarios) needs LLM agents and corresponding tools.
+
+## Tests
+
+```bash
+pytest                  # unit, integration (workflow, API, LLM path with a scripted provider), evaluation
+```
 
 ## Limitations
 
-Aegis is an engineering project exploring production-oriented agentic AI architecture. Simulated integrations, unimplemented components, and deployment assumptions are documented explicitly rather than presented as production capabilities.
-
-## Future improvements
-
-- Production monitoring and ticketing integrations.
-- Distributed worker scaling.
-- Advanced retrieval benchmarking.
-- More comprehensive adversarial testing.
-- Production deployment and operational evaluation.
+- Monitoring, incident and remediation tools are in-memory mocks; replace the handlers in
+  [`aegis/tools/builtin.py`](src/aegis/tools/builtin.py) with real integrations.
+- The vector index uses term-frequency cosine similarity as a dependency-free stand-in for embeddings.
+- Jobs, approvals and tenant quotas are stored in memory (single replica). Workflow checkpoints and
+  incident memory persist in SQLite.
+- Deploy jobs in CI are placeholders for your deployment tooling.

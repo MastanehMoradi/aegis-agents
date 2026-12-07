@@ -1,5 +1,5 @@
-
 .git
+.github
 .gitignore
 
 .venv
@@ -21,6 +21,8 @@ htmlcov
 .vscode
 
 tests/
+datasets/
+experiments/
 *.log
-
-data/*
+*.db
+data/

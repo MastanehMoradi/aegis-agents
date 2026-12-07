@@ -1,0 +1,14 @@
+# MCP servers connected at startup when AEGIS_ENABLE_MCP=true.
+# Start the example server with: python -m aegis.mcp_servers.monitoring
+
+servers:
+  monitoring:
+    transport: streamable_http
+    url: http://localhost:8001/mcp
+    enabled: true
+
+  github:
+    transport: stdio
+    command: npx
+    args: ["-y", "@modelcontextprotocol/server-github"]
+    enabled: false

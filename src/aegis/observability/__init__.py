@@ -1,14 +1,12 @@
+"""Observability: metrics, structured logs and traces."""
 
-# Agent
-#   |
-#   v
-# LLM Client
-#   |
-#   v
-# Usage Extraction
-#   |
-#   v
-# Cost Calculator
-#   |
-#   v
-# Telemetry Collector
+from aegis.observability.setup import configure_logging, configure_observability
+from aegis.observability.telemetry import LLMCallRecord, Telemetry, ToolCallRecord
+
+__all__ = [
+    "LLMCallRecord",
+    "Telemetry",
+    "ToolCallRecord",
+    "configure_logging",
+    "configure_observability",
+]

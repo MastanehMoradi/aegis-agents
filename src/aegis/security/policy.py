@@ -1,76 +1,83 @@
-from aegis.security.tool_security import ToolSecurityDecision
-from aegis.tools.definition import ToolDefinition
+"""Deterministic tool authorization, configured in config/tool_security.yaml."""
+
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+RiskLevel = Literal["low", "medium", "high", "critical"]
 
 
-class ToolPolicy:
-    APPROVAL_REQUIRED_RISKS = frozenset({"medium", "high"})
+class ToolSecurityRule(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
 
-    def requires_approval(self, tool: ToolDefinition) -> bool:
-        return tool.risk in self.APPROVAL_REQUIRED_RISKS
+    risk: RiskLevel
+    allowed: bool = True
+    requires_approval: bool = False
+    allowed_roles: frozenset[str] = frozenset()
+    timeout_seconds: float = Field(default=30.0, gt=0)
+    max_output_chars: int = Field(default=10_000, gt=0)
 
-    def can_execute(
-        self,
-        tool: ToolDefinition,
-        *,
-        approval_granted: bool = False,
-    ) -> bool:
-        return approval_granted or not self.requires_approval(tool)
 
+class ToolSecurityConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    approver_roles: frozenset[str] = frozenset({"incident_approver"})
+    tools: dict[str, ToolSecurityRule] = Field(default_factory=dict)
+
+
+class SecurityDecision(BaseModel):
+    allowed: bool
+    requires_approval: bool
+    risk: RiskLevel
+    reason: str
 
 
 class ToolSecurityPolicy:
+    """Fails closed: tools without an explicit rule are denied."""
 
-    def __init__(self):
+    def __init__(self, config: ToolSecurityConfig):
+        self.config = config
 
-        self.allowed_tools = {
-            "get_incident",
-            "get_service_health",
-            "get_service_logs",
-            "search_runbooks",
-            "search_incident_memory",
-        }
+    @property
+    def approver_roles(self) -> frozenset[str]:
+        return self.config.approver_roles
 
-        self.approval_required_tools = {
-            "restart_service",
-            "rollback_deployment",
-            "scale_service",
-        }
+    def rule_for(self, tool_name: str) -> ToolSecurityRule | None:
+        return self.config.tools.get(tool_name)
 
-    def evaluate(
-        self,
-        tool_name: str,
-        user_role: str,
-    ) -> ToolSecurityDecision:
+    def evaluate(self, tool_name: str, roles: frozenset[str]) -> SecurityDecision:
+        rule = self.rule_for(tool_name)
 
-        if tool_name in self.allowed_tools:
-
-            return ToolSecurityDecision(
-                allowed=True,
+        if rule is None:
+            return SecurityDecision(
+                allowed=False,
                 requires_approval=False,
-                reason="Read-only tool permitted.",
-                risk="low",
+                risk="critical",
+                reason=f"Tool '{tool_name}' has no security rule",
             )
 
-        if tool_name in self.approval_required_tools:
-
-            if user_role != "operator":
-                return ToolSecurityDecision(
-                    allowed=False,
-                    requires_approval=False,
-                    reason="Operator role required.",
-                    risk="high",
-                )
-
-            return ToolSecurityDecision(
-                allowed=True,
-                requires_approval=True,
-                reason="Human approval required.",
-                risk="high",
+        if not rule.allowed:
+            return SecurityDecision(
+                allowed=False,
+                requires_approval=rule.requires_approval,
+                risk=rule.risk,
+                reason=f"Tool '{tool_name}' is disabled",
             )
 
-        return ToolSecurityDecision(
-            allowed=False,
-            requires_approval=False,
-            reason="Tool is not in the allowlist.",
-            risk="critical",
+        if rule.allowed_roles and not rule.allowed_roles & roles:
+            return SecurityDecision(
+                allowed=False,
+                requires_approval=rule.requires_approval,
+                risk=rule.risk,
+                reason=(
+                    f"Tool '{tool_name}' requires one of roles "
+                    f"{sorted(rule.allowed_roles)}"
+                ),
+            )
+
+        return SecurityDecision(
+            allowed=True,
+            requires_approval=rule.requires_approval,
+            risk=rule.risk,
+            reason="Permitted by policy",
         )

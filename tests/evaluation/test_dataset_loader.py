@@ -1,15 +1,13 @@
-from pathlib import Path
+from aegis.settings import PROJECT_ROOT
 
 import pytest
 
-from aegis.evaluation.dataset_loader import (
+from aegis.evaluation.dataset import (
     load_evaluation_dataset,
 )
 
 
-DATASET_PATH = Path(
-    "datasets/evaluation/v1/incident_eval.jsonl"
-)
+DATASET_PATH = PROJECT_ROOT / "datasets/evaluation/v1/incident_eval.jsonl"
 
 
 def test_load_evaluation_dataset():

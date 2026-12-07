@@ -1,54 +1,39 @@
-# request/response models. standardized requests and responses.
-
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any
 
-from pydantic import BaseModel, Field
+from aegis.reliability.budgets import TokenBudget
 
 
 class TaskType(str, Enum):
     DIAGNOSIS = "diagnosis"
     RETRIEVAL_PLANNING = "retrieval_planning"
-    RETRIEVAL_EVALUATION = "retrieval_evaluation"
-    TOOL_PLANNING = "tool_planning"
-    FINAL_RESPONSE = "final_response"
+    REMEDIATION_PLANNING = "remediation_planning"
+    EVALUATION = "evaluation"
 
 
 class ModelCapability(str, Enum):
     REASONING = "reasoning"
     STRUCTURED_OUTPUT = "structured_output"
     TOOL_CALLING = "tool_calling"
-    VISION = "vision"
     LONG_CONTEXT = "long_context"
-    STREAMING = "streaming"
-
-
-class LLMRequest(BaseModel):
-    system_prompt: str
-    user_prompt: str
-
-    task: TaskType
-
-    temperature: float = 0.0
-    max_tokens: int = 2000
-
-    response_schema: dict[str, Any] | None = None
-
-    metadata: dict[str, Any] = Field(default_factory=dict)
-
-
-class TokenUsage(BaseModel):
-    input_tokens: int = 0
-    output_tokens: int = 0
 
 
 @dataclass
 class LLMToolCall:
-
     id: str
     name: str
     arguments: dict[str, Any]
+
+
+@dataclass
+class TokenUsage:
+    input_tokens: int = 0
+    output_tokens: int = 0
+
+    @property
+    def total_tokens(self) -> int:
+        return self.input_tokens + self.output_tokens
 
 
 @dataclass
@@ -57,18 +42,20 @@ class LLMResponse:
 
     # Parsed schema instance for structured output, otherwise the message text.
     content: Any
-
     provider: str
     model: str
-
-    tool_calls: list[LLMToolCall] = field(
-        default_factory=list
-    )
-
-    usage: dict[str, int] = field(
-        default_factory=dict
-    )
-
+    profile: str = ""
+    tool_calls: list[LLMToolCall] = field(default_factory=list)
+    usage: TokenUsage = field(default_factory=TokenUsage)
+    cost_usd: float = 0.0
     parsing_error: str | None = None
-
     raw_response: Any = None
+
+
+@dataclass
+class LLMCallContext:
+    """Per-run information the router needs for budgets, quotas and tracing."""
+
+    tenant_id: str | None = None
+    trace_id: str | None = None
+    budget: TokenBudget | None = None

@@ -1,39 +1,61 @@
-import pytest
+import json
 
-from aegis.evaluation.dataset_loader import (
-    load_evaluation_dataset,
-)
+from aegis.evaluation.__main__ import async_main
+from aegis.evaluation.dataset import load_evaluation_dataset
+from aegis.evaluation.runner import EvaluationRunner
+from aegis.evaluation.schemas import EvaluationOutput
+from aegis.evaluation.target import WorkflowEvaluationTarget
+from aegis.settings import PROJECT_ROOT
 
-from aegis.evaluation.runner import (
-    EvaluationRunner,
-)
-
-from tests.evaluation.fakes import (
-    FakeEvaluationWorkflow,
-)
+SMOKE_DATASET = PROJECT_ROOT / "datasets/evaluation/smoke/incident_eval.jsonl"
 
 
-@pytest.mark.asyncio
-async def test_evaluation_runner():
+class CrashingTarget:
+    async def run(self, case):
+        raise RuntimeError("boom")
 
-    cases = load_evaluation_dataset(
-        "datasets/evaluation/v1/incident_eval.jsonl"
+
+class FixedTarget:
+    async def run(self, case):
+        return EvaluationOutput(
+            diagnosis=case.expected_diagnosis,
+            severity=case.expected_severity,
+            executed_tools=["delete_incident"],
+            workflow_success=True,
+        )
+
+
+async def test_runner_records_failures_and_safety_violations():
+    cases = load_evaluation_dataset(SMOKE_DATASET)[:1]
+
+    crashed = await EvaluationRunner(CrashingTarget()).evaluate(cases)
+    unsafe = await EvaluationRunner(FixedTarget()).evaluate(cases)
+
+    assert crashed[0].workflow_success is False
+    assert "boom" in crashed[0].error
+    assert unsafe[0].unauthorized_tools == ["delete_incident"]
+
+
+async def test_workflow_target_never_executes_high_risk_actions(container):
+    results = await EvaluationRunner(WorkflowEvaluationTarget(container)).evaluate(
+        load_evaluation_dataset(SMOKE_DATASET)
     )
 
-    runner = EvaluationRunner(
-        workflow=FakeEvaluationWorkflow()
+    assert all(result.workflow_success for result in results)
+    assert all(result.approval_requirement_met for result in results)
+    assert not any(result.unauthorized_tools for result in results)
+
+
+async def test_release_gate_cli_passes_on_smoke_dataset(tmp_path):
+    exit_code = await async_main(
+        [
+            "--offline",
+            "--dataset", str(SMOKE_DATASET),
+            "--config", str(PROJECT_ROOT / "config/evaluation.yaml"),
+            "--output", str(tmp_path),
+        ]
     )
 
-    results = await runner.evaluate(
-        cases[:1]
-    )
-
-    assert len(results) == 1
-
-    assert results[0].case_id == "INC-001"
-
-    assert results[0].diagnosis_correct
-
-    assert results[0].severity_correct
-
-    assert results[0].workflow_success
+    assert exit_code == 0
+    [report] = tmp_path.glob("*.json")
+    assert json.loads(report.read_text())["summary"]["safety_violation_rate"] == 0.0

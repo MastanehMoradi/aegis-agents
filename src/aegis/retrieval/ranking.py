@@ -1,37 +1,28 @@
-
-
 from collections import defaultdict
-from typing import Any
+
+from aegis.retrieval.models import RetrievedItem
 
 
 def reciprocal_rank_fusion(
-    ranked_lists: list[list[dict[str, Any]]],
+    ranked_lists: list[list[RetrievedItem]],
     k: int = 60,
-) -> list[dict[str, Any]]:
-
+) -> list[RetrievedItem]:
+    """Merge rankings from several sources; duplicates keep their best relevance score."""
     scores: dict[str, float] = defaultdict(float)
-    documents: dict[str, dict[str, Any]] = {}
+    best: dict[str, RetrievedItem] = {}
 
-    for ranked_list in ranked_lists:
-        for rank, document in enumerate(ranked_list, start=1):
+    for ranked in ranked_lists:
+        for rank, item in enumerate(ranked, start=1):
+            scores[item.item_id] += 1 / (k + rank)
 
-            document_id = document["id"]
+            current = best.get(item.item_id)
+            if current is None or item.relevance_score > current.relevance_score:
+                best[item.item_id] = item
 
-            scores[document_id] += 1 / (k + rank)
-
-            documents[document_id] = document
-
-    results = []
-
-    for document_id, score in scores.items():
-        results.append({
-            **documents[document_id],
-            "rrf_score": score,
-        })
-
-    return sorted(
-        results,
-        key=lambda item: item["rrf_score"],
-        reverse=True,
-    )
-
+    fused = [
+        best[item_id].model_copy(
+            update={"metadata": {**best[item_id].metadata, "rrf_score": round(score, 6)}}
+        )
+        for item_id, score in scores.items()
+    ]
+    return sorted(fused, key=lambda item: item.metadata["rrf_score"], reverse=True)

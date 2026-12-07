@@ -1,51 +1,85 @@
-models:
+# Model profiles (provider registry) and per-task routing policies (model router).
+# Profiles are only registered when the provider's API key is set.
+# Prices are USD per million tokens; verify against current provider pricing.
 
-  diagnosis:
-
+profiles:
+  openai_reasoning:
     provider: openai
+    model_name: gpt-4.1-mini
+    capabilities: [reasoning, structured_output, tool_calling]
+    priority: 1
+    max_tokens: 4000
+    max_context_tokens: 1000000
+    input_cost_per_million: 0.40
+    output_cost_per_million: 1.60
+    reliability:
+      timeout_seconds: 60
+      max_attempts: 3
+      requests_per_minute: 500
+      max_concurrent: 5
+      failure_threshold: 3
+      recovery_timeout_seconds: 30
 
-    model_name: model-a
+  anthropic_reasoning:
+    provider: anthropic
+    model_name: claude-sonnet-4-5
+    capabilities: [reasoning, structured_output, tool_calling]
+    priority: 2
+    max_tokens: 4000
+    max_context_tokens: 200000
+    input_cost_per_million: 3.00
+    output_cost_per_million: 15.00
+    reliability:
+      timeout_seconds: 60
+      max_attempts: 3
+      requests_per_minute: 50
+      max_concurrent: 5
+      failure_threshold: 3
+      recovery_timeout_seconds: 30
 
-    temperature: 0.0
+  gemini_fast:
+    provider: gemini
+    model_name: gemini-2.5-flash
+    capabilities: [reasoning, structured_output]
+    priority: 3
+    max_tokens: 4000
+    max_context_tokens: 1000000
+    input_cost_per_million: 0.30
+    output_cost_per_million: 2.50
+    reliability:
+      timeout_seconds: 30
+      max_attempts: 3
+      requests_per_minute: 60
+      max_concurrent: 5
+      failure_threshold: 3
+      recovery_timeout_seconds: 30
 
-    max_tokens: 2000
-
-    timeout_seconds: 30
-
+tasks:
+  diagnosis:
+    required_capabilities: [reasoning, structured_output]
     prompt_id: diagnosis
-
-    prompt_version: v2
-
+    prompt_version: v3
+    max_input_tokens: 12000
+    estimated_tokens: 4000
 
   retrieval_planning:
-
-    provider: openai
-
-    model_name: model-a
-
-    temperature: 0.0
-
-    max_tokens: 1500
-
-    timeout_seconds: 30
-
+    required_capabilities: [structured_output]
     prompt_id: retrieval
-
     prompt_version: v1
+    max_input_tokens: 6000
+    prefer_low_cost: true
+    estimated_tokens: 2000
 
-
-  tool_planning:
-
-    provider: anthropic
-
-    model_name: model-b
-
-    temperature: 0.0
-
-    max_tokens: 2000
-
-    timeout_seconds: 30
-
+  remediation_planning:
+    required_capabilities: [reasoning, structured_output]
     prompt_id: planning
-
     prompt_version: v1
+    max_input_tokens: 8000
+    estimated_tokens: 3000
+
+  evaluation:
+    required_capabilities: [reasoning, structured_output]
+    prompt_id: evaluation
+    prompt_version: v1
+    max_input_tokens: 6000
+    estimated_tokens: 2000

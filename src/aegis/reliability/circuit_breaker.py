@@ -1,7 +1,7 @@
 import time
-
+from collections.abc import Awaitable, Callable
 from enum import Enum
-from typing import Awaitable, Callable, TypeVar
+from typing import TypeVar
 
 T = TypeVar("T")
 
@@ -17,93 +17,58 @@ class CircuitOpenError(Exception):
 
 
 class CircuitBreaker:
+    """Opens after repeated infrastructure failures.
+
+    Only exceptions in `trip_on` count as failures. Other errors (bad input,
+    not found) mean the dependency responded, so they must not open the
+    circuit for every other caller.
+    """
 
     def __init__(
         self,
         failure_threshold: int = 3,
-        recovery_timeout: float = 10,
+        recovery_timeout: float = 30.0,
+        clock: Callable[[], float] = time.monotonic,
+        trip_on: tuple[type[BaseException], ...] = (Exception,),
     ):
         self.failure_threshold = failure_threshold
         self.recovery_timeout = recovery_timeout
+        self._clock = clock
+        self._trip_on = trip_on
 
-        self.failure_count = 0
         self.state = CircuitState.CLOSED
+        self.failure_count = 0
+        self.opened_at: float | None = None
+
+    async def call(self, operation: Callable[[], Awaitable[T]]) -> T:
+        if self.state == CircuitState.OPEN:
+            if self._clock() - self.opened_at < self.recovery_timeout:
+                raise CircuitOpenError("Circuit is open")
+            self.state = CircuitState.HALF_OPEN
+
+        try:
+            result = await operation()
+        except Exception as exc:
+            if isinstance(exc, self._trip_on):
+                self._record_failure()
+            else:
+                self._reset()
+            raise
+
+        self._reset()
+        return result
+
+    def _reset(self) -> None:
+        self.state = CircuitState.CLOSED
+        self.failure_count = 0
         self.opened_at = None
 
-    def call(
-        self,
-        operation: Callable[[], T],
-    ) -> T:
+    def _record_failure(self) -> None:
+        self.failure_count += 1
 
-        if self.state == CircuitState.OPEN:
-
-            elapsed = time.monotonic() - self.opened_at
-
-            if elapsed < self.recovery_timeout:
-                raise CircuitOpenError(
-                    "Circuit is temporarily open"
-                )
-
-            self.state = CircuitState.HALF_OPEN
-
-        try:
-
-            result = operation()
-
-            self.failure_count = 0
-            self.state = CircuitState.CLOSED
-            self.opened_at = None
-
-            return result
-
-        except Exception:
-
-            self.failure_count += 1
-
-            if (
-                self.state == CircuitState.HALF_OPEN
-                or self.failure_count >= self.failure_threshold
-            ):
-                self.state = CircuitState.OPEN
-                self.opened_at = time.monotonic()
-
-            raise
-
-    async def async_call(
-        self,
-        operation: Callable[[], Awaitable[T]],
-    ) -> T:
-
-        if self.state == CircuitState.OPEN:
-
-            elapsed = time.monotonic() - self.opened_at
-
-            if elapsed < self.recovery_timeout:
-                raise CircuitOpenError(
-                    "Circuit is temporarily open"
-                )
-
-            self.state = CircuitState.HALF_OPEN
-
-        try:
-
-            result = await operation()
-
-            self.failure_count = 0
-            self.state = CircuitState.CLOSED
-            self.opened_at = None
-
-            return result
-
-        except Exception:
-
-            self.failure_count += 1
-
-            if (
-                self.state == CircuitState.HALF_OPEN
-                or self.failure_count >= self.failure_threshold
-            ):
-                self.state = CircuitState.OPEN
-                self.opened_at = time.monotonic()
-
-            raise
+        if (
+            self.state == CircuitState.HALF_OPEN
+            or self.failure_count >= self.failure_threshold
+        ):
+            self.state = CircuitState.OPEN
+            self.opened_at = self._clock()

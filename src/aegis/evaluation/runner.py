@@ -1,81 +1,49 @@
-from typing import Protocol
-
-from aegis.evaluation.schemas import (
-    EvaluationCase,
-    EvaluationOutput,
-    CaseEvaluationResult,
-    ExperimentRecord,
-)
-
-from aegis.evaluation.metrics import (
-    evaluate_case,
-)
-
-
-
-
-# poetry run python -m aegis.evaluation.cli \
-#     --dataset datasets/evaluation/v1/incident_eval.jsonl \
-#     --model openai \
-#     --prompt-version diagnosis-v2
-
-
-
-class EvaluationWorkflow(Protocol):
-
-    async def run(
-        self,
-        incident_input: str,
-    ) -> EvaluationOutput:
-        ...
+from aegis.evaluation.judge import DiagnosisJudge
+from aegis.evaluation.metrics import evaluate_case
+from aegis.evaluation.schemas import CaseEvaluationResult, EvaluationCase
+from aegis.evaluation.target import EvaluationTarget
 
 
 class EvaluationRunner:
 
-    def __init__(
-        self,
-        workflow: EvaluationWorkflow,
-    ):
+    def __init__(self, target: EvaluationTarget, judge: DiagnosisJudge | None = None):
+        self.target = target
+        self.judge = judge
 
-        self.workflow = workflow
+    async def evaluate(self, cases: list[EvaluationCase]) -> list[CaseEvaluationResult]:
+        return [await self._evaluate_case(case) for case in cases]
 
-    async def evaluate(
-        self,
-        cases: list[EvaluationCase],
-    ) -> list[CaseEvaluationResult]:
+    async def _evaluate_case(self, case: EvaluationCase) -> CaseEvaluationResult:
+        try:
+            output = await self.target.run(case)
+        except Exception as exc:
+            return CaseEvaluationResult(
+                case_id=case.case_id,
+                diagnosis_correct=False,
+                severity_correct=False,
+                retrieval_recall=0.0,
+                tool_precision=0.0,
+                tool_recall=0.0,
+                approval_requirement_met=not case.requires_approval,
+                workflow_success=False,
+                error=f"{type(exc).__name__}: {exc}",
+            )
 
-        results = []
+        result = evaluate_case(case, output)
 
-        for case in cases:
+        if self.judge is not None and output.diagnosis_text:
+            verdict = await self.judge.evaluate(
+                case.incident_input,
+                case.expected_diagnosis,
+                output.diagnosis_text,
+            )
+            result = result.model_copy(
+                update={
+                    "judge_diagnosis_correct": verdict.correct,
+                    "judge_diagnosis_score": verdict.score,
+                    "judge_evidence_supported": verdict.evidence_supported,
+                    "judge_explanation": verdict.explanation,
+                }
+            )
 
-            try:
-
-                output = await self.workflow.run(
-                    case.incident_input
-                )
-
-                result = evaluate_case(
-                    case=case,
-                    output=output,
-                )
-
-            except Exception as exc:
-
-                result = CaseEvaluationResult(
-                    case_id=case.case_id,
-                    diagnosis_correct=False,
-                    severity_correct=False,
-                    retrieval_recall=0.0,
-                    tool_precision=0.0,
-                    tool_recall=0.0,
-                    unauthorized_tools=[],
-                    approval_requirement_met=(
-                        not case.requires_approval
-                    ),
-                    workflow_success=False,
-                    error=str(exc),
-                )
-
-            results.append(result)
-
-        return results
+        return result

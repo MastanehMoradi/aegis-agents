@@ -1,50 +1,38 @@
+import asyncio
 import random
-import time
-
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from typing import TypeVar
 
 T = TypeVar("T")
 
+DEFAULT_RETRYABLE: tuple[type[BaseException], ...] = (
+    TimeoutError,
+    ConnectionError,
+)
 
-class RetryExhaustedError(Exception):
-    pass
 
-
-def retry(
-    operation: Callable[[], T],
+async def retry_async(
+    operation: Callable[[], Awaitable[T]],
     *,
-    retryable_exceptions: tuple[type[Exception], ...],
+    retryable: tuple[type[BaseException], ...] = DEFAULT_RETRYABLE,
     max_attempts: int = 3,
     base_delay: float = 0.5,
     max_delay: float = 5.0,
     jitter: float = 0.2,
+    sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
 ) -> T:
-
+    """Retry transient failures with capped exponential backoff and jitter."""
     if max_attempts < 1:
         raise ValueError("max_attempts must be >= 1")
 
-    for attempt in range(max_attempts):
-
+    for attempt in range(1, max_attempts + 1):
         try:
-            return operation()
+            return await operation()
+        except retryable:
+            if attempt == max_attempts:
+                raise
 
-        except retryable_exceptions as exc:
+            delay = min(max_delay, base_delay * 2 ** (attempt - 1))
+            await sleep(delay + random.uniform(0, jitter))
 
-            last_attempt = attempt == max_attempts - 1
-
-            if last_attempt:
-                raise RetryExhaustedError(
-                    f"Operation failed after {max_attempts} attempts"
-                ) from exc
-
-            delay = min(
-                max_delay,
-                base_delay * (2 ** attempt)
-            )
-
-            delay += random.uniform(0, jitter)
-
-            time.sleep(delay)
-
-    raise RetryExhaustedError("Unexpected retry failure")
+    raise AssertionError("unreachable")

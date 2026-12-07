@@ -1,6 +1,6 @@
 import pytest
 
-from aegis.observability.cost_calculator import (
+from aegis.observability.cost import (
     CostCalculator,
     ModelPricing,
 )

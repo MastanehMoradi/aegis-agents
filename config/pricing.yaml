@@ -1,8 +1,0 @@
-pricing:
-  example-model-a:
-    input_price_per_million: 2.0
-    output_price_per_million: 8.0
-
-  example-model-b:
-    input_price_per_million: 0.5
-    output_price_per_million: 2.0

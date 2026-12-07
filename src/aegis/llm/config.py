@@ -1,140 +1,48 @@
-# LLM configuration.environment-driven configuration
+"""Model profiles and per-task routing policies (loaded from config/models.yaml)."""
 
-import os
-from dataclasses import dataclass, field
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field
 
 from aegis.llm.schemas import ModelCapability, TaskType
+from aegis.reliability.resilience import ReliabilityPolicy
+
+ProviderName = Literal["openai", "anthropic", "gemini"]
 
 
-@dataclass(frozen=True)
-class ModelConfig:
-    provider: str
+class ModelProfile(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    provider: ProviderName
     model_name: str
-    temperature: float = 0.0
-    max_tokens: int = 4000
-    timeout: float = 60.0
-    capabilities: frozenset[ModelCapability] = field(
-        default_factory=frozenset
-    )
-    cost_per_million_input_tokens: float = 0.0
-    cost_per_million_output_tokens: float = 0.0
-    max_context_tokens: int = 0
+    capabilities: frozenset[ModelCapability] = frozenset()
     priority: int = 100
-
-@dataclass(frozen=True)
-class TaskRequirements:
-    task: TaskType
-    required_capabilities: frozenset[ModelCapability]
-    max_input_tokens: int = 0
-    max_cost_per_million_input_tokens: float | None = None
-    prefer_low_latency: bool = False
-
-@dataclass(frozen=True)
-class ProviderLimits:
-    requests_per_minute: int = 60
-    max_concurrent: int = 5
-    failure_threshold: int = 3
-    recovery_timeout: float = 30.0
+    temperature: float = 0.0
+    max_tokens: int = Field(default=4000, gt=0)
+    max_context_tokens: int = Field(default=0, ge=0)
+    input_cost_per_million: float = Field(default=0.0, ge=0)
+    output_cost_per_million: float = Field(default=0.0, ge=0)
+    reliability: ReliabilityPolicy = ReliabilityPolicy(
+        timeout_seconds=60,
+        requests_per_minute=60,
+    )
 
 
-# The selector picks profiles by task requirements, then ranks by priority.
-MODEL_CONFIGS: dict[str, ModelConfig] = {
-    "openai_reasoning": ModelConfig(
-        provider="openai",
-        model_name=os.getenv("AEGIS_OPENAI_MODEL", "gpt-4.1-mini"),
+class TaskPolicy(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
 
-        capabilities=frozenset({
-            ModelCapability.REASONING,
-            ModelCapability.STRUCTURED_OUTPUT,
-            ModelCapability.TOOL_CALLING,
-        }),
-
-        priority=1,
-    ),
-
-    "anthropic_reasoning": ModelConfig(
-        provider="anthropic",
-        model_name=os.getenv("AEGIS_ANTHROPIC_MODEL", "claude-sonnet-4-5"),
-
-        capabilities=frozenset({
-            ModelCapability.REASONING,
-            ModelCapability.STRUCTURED_OUTPUT,
-            ModelCapability.TOOL_CALLING,
-        }),
-
-        priority=2,
-    ),
-
-    "gemini_fast": ModelConfig(
-        provider="gemini",
-        model_name=os.getenv("AEGIS_GEMINI_MODEL", "gemini-2.5-flash"),
-
-        capabilities=frozenset({
-            ModelCapability.REASONING,
-            ModelCapability.STRUCTURED_OUTPUT,
-        }),
-
-        priority=3,
-    ),
-}
-
-PROVIDER_LIMITS: dict[str, ProviderLimits] = {
-    "openai": ProviderLimits(requests_per_minute=500),
-    "anthropic": ProviderLimits(requests_per_minute=50),
-    "gemini": ProviderLimits(requests_per_minute=60),
-}
-
-API_KEY_ENV_VARS: dict[str, str] = {
-    "openai": "OPENAI_API_KEY",
-    "anthropic": "ANTHROPIC_API_KEY",
-    "gemini": "GOOGLE_API_KEY",
-}
+    required_capabilities: frozenset[ModelCapability] = frozenset()
+    prompt_id: str
+    prompt_version: str
+    max_input_tokens: int = Field(default=0, ge=0)
+    max_input_cost_per_million: float | None = None
+    prefer_low_cost: bool = False
+    # Reserved against the tenant quota before each call; reconciled afterwards.
+    estimated_tokens: int = Field(default=2_000, gt=0)
 
 
-TASK_POLICIES = {
+class ModelsConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
 
-    TaskType.DIAGNOSIS: TaskRequirements(
-        task=TaskType.DIAGNOSIS,
-
-        required_capabilities=frozenset({
-            ModelCapability.REASONING,
-            ModelCapability.STRUCTURED_OUTPUT,
-        }),
-
-        max_input_tokens=12000,
-        prefer_low_latency=False,
-    ),
-
-    TaskType.RETRIEVAL_PLANNING: TaskRequirements(
-        task=TaskType.RETRIEVAL_PLANNING,
-
-        required_capabilities=frozenset({
-            ModelCapability.STRUCTURED_OUTPUT,
-        }),
-
-        max_input_tokens=6000,
-        prefer_low_latency=True,
-    ),
-
-    TaskType.TOOL_PLANNING: TaskRequirements(
-        task=TaskType.TOOL_PLANNING,
-
-        required_capabilities=frozenset({
-            ModelCapability.TOOL_CALLING,
-            ModelCapability.STRUCTURED_OUTPUT,
-        }),
-
-        max_input_tokens=8000,
-    ),
-
-    TaskType.RETRIEVAL_EVALUATION: TaskRequirements(
-        task=TaskType.RETRIEVAL_EVALUATION,
-
-        required_capabilities=frozenset({
-            ModelCapability.STRUCTURED_OUTPUT,
-        }),
-
-        max_input_tokens=4000,
-        prefer_low_latency=True,
-    ),
-}
+    profiles: dict[str, ModelProfile]
+    tasks: dict[TaskType, TaskPolicy]

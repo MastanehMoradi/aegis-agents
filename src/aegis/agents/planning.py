@@ -1,51 +1,92 @@
+"""Planning agent: proposes remediation actions. It never executes them."""
+
+import json
+
+from aegis.agents.base import untrusted_block
 from aegis.agents.models import (
     DiagnosisReport,
     InvestigationReport,
-    RemediationAction,
-    RemediationPlan,
+    ProposedAction,
+    ProposedPlan,
 )
+from aegis.llm.errors import InvalidModelOutputError
+from aegis.llm.router import ModelRouter
+from aegis.llm.schemas import LLMCallContext, TaskType
+from aegis.tools.registry import ToolRegistry
 
 
-class PlanningAgent:
-    """Proposes remediation actions. It never executes them."""
+class LLMPlanningAgent:
 
-    def create_plan(
+    def __init__(
+        self,
+        router: ModelRouter,
+        system_prompt: str,
+        tools: ToolRegistry,
+    ):
+        self.router = router
+        self.system_prompt = system_prompt
+        self.tools = tools
+
+    async def plan(
         self,
         diagnosis: DiagnosisReport,
         investigation: InvestigationReport,
-    ) -> RemediationPlan:
-        service_name = investigation.service_name
+        retrieval_context: str,
+        *,
+        llm: LLMCallContext,
+    ) -> ProposedPlan:
+        content = "\n\n".join(
+            [
+                "AVAILABLE TOOLS:\n" + json.dumps(self.tools.describe(), indent=2),
+                "DIAGNOSIS:\n" + diagnosis.model_dump_json(indent=2),
+                untrusted_block("current_investigation", investigation.model_dump_json(indent=2)),
+                untrusted_block("retrieved_context", retrieval_context),
+            ]
+        )
+
+        response = await self.router.generate(
+            TaskType.REMEDIATION_PLANNING,
+            [("system", self.system_prompt), ("human", content)],
+            response_schema=ProposedPlan,
+            context=llm,
+        )
+
+        if not isinstance(response.content, ProposedPlan):
+            raise InvalidModelOutputError("Planning model returned no structured plan")
+
+        return response.content
+
+
+class RuleBasedPlanningAgent:
+
+    async def plan(
+        self,
+        diagnosis: DiagnosisReport,
+        investigation: InvestigationReport,
+        retrieval_context: str,
+        *,
+        llm: LLMCallContext,
+    ) -> ProposedPlan:
+        service = investigation.service_name
 
         if (
             diagnosis.status != "inconclusive"
-            and "connection pool" in diagnosis.suspected_root_cause.lower()
+            and diagnosis.category == "database_connection_pool_exhaustion"
         ):
-            return RemediationPlan(
-                incident_id=diagnosis.incident_id,
-                diagnosis=diagnosis.suspected_root_cause,
+            return ProposedPlan(
                 actions=[
-                    RemediationAction(
+                    ProposedAction(
                         tool_name="get_service_health",
-                        arguments={"service_name": service_name},
-                        reason="Verify service health before remediation",
-                        risk="low",
+                        arguments={"service_name": service},
+                        reason="Confirm current health before remediation",
                     ),
-                    RemediationAction(
+                    ProposedAction(
                         tool_name="rollback_deployment",
-                        arguments={"service_name": service_name},
-                        reason=(
-                            "Rollback may restore the previous "
-                            "connection-pool configuration"
-                        ),
-                        risk="high",
+                        arguments={"service_name": service},
+                        reason="Rollback may restore the previous connection-pool configuration",
                     ),
                 ],
-                requires_human_approval=True,
+                rationale="Known remediation for connection pool exhaustion.",
             )
 
-        return RemediationPlan(
-            incident_id=diagnosis.incident_id,
-            diagnosis=diagnosis.suspected_root_cause,
-            actions=[],
-            requires_human_approval=False,
-        )
+        return ProposedPlan(actions=[], rationale="No safe remediation identified.")
