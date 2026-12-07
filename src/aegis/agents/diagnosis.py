@@ -1,12 +1,39 @@
 """Diagnosis agent: structured root-cause analysis grounded in current evidence."""
 
+from dataclasses import dataclass
+
 from aegis.agents.base import untrusted_block
 from aegis.agents.models import DiagnosisReport, InvestigationReport, Severity
 from aegis.llm.errors import InvalidModelOutputError
 from aegis.llm.router import ModelRouter
 from aegis.llm.schemas import LLMCallContext, TaskType
 
-POOL_EXHAUSTION_SIGNALS = ("connection pool exhausted", "connection timeout")
+
+@dataclass(frozen=True)
+class DiagnosisRule:
+    category: str
+    root_cause: str
+    signals: tuple[str, ...]
+
+
+# Evaluated against log evidence only; the reporter's free text is untrusted and unverified.
+DIAGNOSIS_RULES = (
+    DiagnosisRule(
+        "database_connection_pool_exhaustion",
+        "Database connection pool exhaustion",
+        ("connection pool exhausted", "connection timeout"),
+    ),
+    DiagnosisRule(
+        "memory_exhaustion",
+        "Memory exhaustion (out-of-memory)",
+        ("outofmemoryerror", "oomkilled", "out of memory"),
+    ),
+    DiagnosisRule(
+        "upstream_dependency_failure",
+        "Failure of an upstream dependency",
+        ("upstream",),
+    ),
+)
 
 
 class LLMDiagnosisAgent:
@@ -60,25 +87,27 @@ class RuleBasedDiagnosisAgent:
     ) -> DiagnosisReport:
         evidence = {item.evidence_id: item for item in investigation.evidence}
         severity = _severity_from_error_rate(evidence.get("metrics-1"))
+        logs = [item for item in investigation.evidence if item.source == "logs"]
 
-        matching = [
-            item
-            for item in investigation.evidence
-            if any(
-                signal in (item.observed_value or "").lower()
-                for signal in POOL_EXHAUSTION_SIGNALS
-            )
-        ]
+        best_rule, matching = None, []
+        for rule in DIAGNOSIS_RULES:
+            hits = [
+                item
+                for item in logs
+                if any(signal in (item.observed_value or "").lower() for signal in rule.signals)
+            ]
+            if len(hits) > len(matching):
+                best_rule, matching = rule, hits
 
-        if matching:
+        if best_rule is not None:
             supporting = [*matching]
             if "metrics-1" in evidence:
                 supporting.append(evidence["metrics-1"])
 
             return DiagnosisReport(
                 incident_id=investigation.incident_id,
-                category="database_connection_pool_exhaustion",
-                suspected_root_cause="Database connection pool exhaustion",
+                category=best_rule.category,
+                suspected_root_cause=best_rule.root_cause,
                 severity=severity,
                 supporting_evidence=[
                     f"{item.description}: {item.observed_value}" for item in supporting

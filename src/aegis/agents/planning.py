@@ -68,18 +68,19 @@ class RuleBasedPlanningAgent:
         llm: LLMCallContext,
     ) -> ProposedPlan:
         service = investigation.service_name
+        if diagnosis.status == "inconclusive":
+            return ProposedPlan(actions=[], rationale="No safe remediation identified.")
 
-        if (
-            diagnosis.status != "inconclusive"
-            and diagnosis.category == "database_connection_pool_exhaustion"
-        ):
+        verify = ProposedAction(
+            tool_name="get_service_health",
+            arguments={"service_name": service},
+            reason="Confirm current health before remediation",
+        )
+
+        if diagnosis.category == "database_connection_pool_exhaustion":
             return ProposedPlan(
                 actions=[
-                    ProposedAction(
-                        tool_name="get_service_health",
-                        arguments={"service_name": service},
-                        reason="Confirm current health before remediation",
-                    ),
+                    verify,
                     ProposedAction(
                         tool_name="rollback_deployment",
                         arguments={"service_name": service},
@@ -87,6 +88,26 @@ class RuleBasedPlanningAgent:
                     ),
                 ],
                 rationale="Known remediation for connection pool exhaustion.",
+            )
+
+        if diagnosis.category == "memory_exhaustion":
+            return ProposedPlan(
+                actions=[
+                    verify,
+                    ProposedAction(
+                        tool_name="restart_service",
+                        arguments={"service_name": service},
+                        reason="Restart restores memory headroom while the leak is investigated",
+                    ),
+                ],
+                rationale="Known mitigation for memory exhaustion.",
+            )
+
+        if diagnosis.category == "upstream_dependency_failure":
+            return ProposedPlan(
+                actions=[],
+                rationale="The fault is in an upstream dependency; escalate to its owners "
+                "instead of changing this service.",
             )
 
         return ProposedPlan(actions=[], rationale="No safe remediation identified.")

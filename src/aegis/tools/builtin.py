@@ -76,6 +76,62 @@ _SERVICE_HEALTH: dict[str, dict[str, Any]] = {
         "cpu_percent": 41,
         "memory_percent": 53,
     },
+    "checkout-service": {
+        "status": "degraded",
+        "error_rate": 0.12,
+        "latency_ms": 650,
+        "requests_per_second": 610,
+        "cpu_percent": 48,
+        "memory_percent": 60,
+    },
+    "order-service": {
+        "status": "degraded",
+        "error_rate": 0.31,
+        "latency_ms": 2100,
+        "requests_per_second": 220,
+        "cpu_percent": 88,
+        "memory_percent": 97,
+    },
+    "inventory-service": {
+        "status": "degraded",
+        "error_rate": 0.18,
+        "latency_ms": 1500,
+        "requests_per_second": 340,
+        "cpu_percent": 22,
+        "memory_percent": 45,
+    },
+    "auth-service": {
+        "status": "down",
+        "error_rate": 0.52,
+        "latency_ms": 4800,
+        "requests_per_second": 2900,
+        "cpu_percent": 71,
+        "memory_percent": 66,
+    },
+    "notification-service": {
+        "status": "degraded",
+        "error_rate": 0.06,
+        "latency_ms": 300,
+        "requests_per_second": 90,
+        "cpu_percent": 15,
+        "memory_percent": 38,
+    },
+    "search-service": {
+        "status": "healthy",
+        "error_rate": 0.01,
+        "latency_ms": 180,
+        "requests_per_second": 800,
+        "cpu_percent": 35,
+        "memory_percent": 50,
+    },
+    "reporting-service": {
+        "status": "healthy",
+        "error_rate": 0.01,
+        "latency_ms": 210,
+        "requests_per_second": 40,
+        "cpu_percent": 20,
+        "memory_percent": 42,
+    },
 }
 
 _LOGS: dict[str, list[str]] = {
@@ -86,6 +142,30 @@ _LOGS: dict[str, list[str]] = {
     ],
     "user-service": [
         "WARN Slow response from profile cache",
+    ],
+    "checkout-service": [
+        "ERROR Database connection timeout after 30000ms",
+        "ERROR Failed to reserve cart: connection pool exhausted (active=20, max=20)",
+    ],
+    "order-service": [
+        "ERROR java.lang.OutOfMemoryError: Java heap space",
+        "ERROR Container order-service-7f9c OOMKilled, restarting",
+        "ERROR Failed to process order batch",
+    ],
+    "inventory-service": [
+        "ERROR Upstream warehouse-api request timeout after 5000ms",
+        "ERROR Failed to fetch stock levels: upstream returned HTTP 503",
+    ],
+    "auth-service": [
+        "ERROR Connection pool exhausted (active=50, max=50)",
+        "ERROR Failed to validate session token",
+    ],
+    "notification-service": [
+        "ERROR Failed to send email: SMTP relay rejected message (550)",
+    ],
+    "search-service": [],
+    "reporting-service": [
+        "ERROR Telemetry exporter connection timeout; metrics dropped, requests unaffected",
     ],
 }
 

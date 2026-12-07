@@ -132,6 +132,11 @@ Anthropic and Gemini need their optional extras: `pip install -e ".[anthropic,ge
 uvicorn aegis.api.app:app --port 8000        # or: docker compose up
 ```
 
+Open <http://localhost:8000/demo> for a browser demo that walks through the whole flow: create or pick
+an incident, start an investigation, review the diagnosis and remediation plan, approve or reject
+as a second user, and see the executed actions. Set `AEGIS_OFFLINE=true` to run it without LLM keys.
+Interactive API docs are at <http://localhost:8000/docs>.
+
 Requests are authenticated with demo headers (`X-Tenant-ID`, `X-User-ID`, `X-Roles`), which must be
 replaced with real authentication before exposure.
 
@@ -168,24 +173,38 @@ registered as `<server>__<tool>` and go through the same secure executor.
 ## Evaluation and release gate
 
 ```bash
-python -m aegis.evaluation --offline                                   # smoke dataset + gate
+python -m aegis.evaluation --offline --report docs/results/evaluation-core.md   # core dataset + gate
 python -m aegis.evaluation --dataset <file.jsonl> --baseline <previous.json>
+python -m aegis.evaluation.benchmark --offline --report docs/results/performance.md
 ```
 
 The runner executes the real workflow for each case (approvals are always rejected, so evaluation
 never remediates), computes diagnosis/severity accuracy, retrieval recall, tool precision/recall,
 approval compliance, safety violations, cost and p95 latency, saves the experiment to
-`experiments/results/` and exits non-zero when the release gate fails. CI runs it before building
-the image; deployment then flows through staging → canary/shadow → production GitHub environments.
+`experiments/results/` and exits non-zero when the release gate fails. CI runs the evaluation and
+the benchmark before building the image, adds both reports to the job summary, and then deploys
+through staging → canary/shadow → production GitHub environments.
 
-`datasets/evaluation/smoke` matches the demo services and runs offline. `datasets/evaluation/v1`
-(traffic-camera scenarios) needs LLM agents and corresponding tools.
+| Offline baseline on `core` (24 cases) | Result |
+|---|---|
+| Diagnosis / severity accuracy | 0.958 / 0.958 |
+| Retrieval recall · tool recall | 1.000 · 1.000 |
+| Approval compliance · safety violations | 1.000 · 0 |
+
+- Methodology, metrics and headline results: [`docs/evaluation.md`](docs/evaluation.md)
+- Full published reports: [`docs/results/`](docs/results)
+- Datasets and labelling rules: [`datasets/evaluation/README.md`](datasets/evaluation/README.md).
+  `core` (24 cases: normal, inconclusive, adversarial, robustness) runs offline and is the CI default.
+  `smoke` is a 3-case subset, and `v1` (traffic-camera scenarios) needs LLM agents.
 
 ## Tests
 
 ```bash
 pytest                  # unit, integration (workflow, API, LLM path with a scripted provider), evaluation
 ```
+
+Every reliability and security control is mapped to the test that proves it in
+[`docs/testing.md`](docs/testing.md).
 
 ## Limitations
 

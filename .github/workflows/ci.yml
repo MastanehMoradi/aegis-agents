@@ -55,13 +55,28 @@ jobs:
       - name: Run evaluation dataset and release gate
         env:
           PYTHONPATH: src
-        run: poetry run python -m aegis.evaluation --offline --name ci-${{ github.run_number }}
+        run: |
+          poetry run python -m aegis.evaluation --offline --name ci-${{ github.run_number }} \
+            --report experiments/reports/evaluation-core.md
+      - name: Run performance benchmark
+        if: always()
+        env:
+          PYTHONPATH: src
+        run: |
+          poetry run python -m aegis.evaluation.benchmark --offline --runs 48 --concurrency 1 4 16 \
+            --report experiments/reports/performance.md
+      - name: Publish results to the job summary
+        if: always()
+        run: cat experiments/reports/*.md >> "$GITHUB_STEP_SUMMARY"
       - name: Upload quality metrics
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: evaluation-results
-          path: experiments/results/
+          path: |
+            experiments/results/
+            experiments/benchmarks/
+            experiments/reports/
 
   build:
     needs: evaluate

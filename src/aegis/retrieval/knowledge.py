@@ -47,6 +47,29 @@ RUNBOOKS = [
         ),
         service_name="user-service",
     ),
+    Document(
+        doc_id="RB-MEMORY-OOM",
+        title="Memory exhaustion and out-of-memory kills",
+        content=(
+            "Symptoms: OutOfMemoryError, heap space errors, containers OOMKilled and "
+            "restarting, memory utilisation near 100%, rising latency.\n"
+            "Checks: compare memory usage with limits; look for leaks introduced by the "
+            "latest deployment.\n"
+            "Remediation: restart the service to restore capacity after approval, then roll "
+            "back or fix the leaking release."
+        ),
+    ),
+    Document(
+        doc_id="RB-UPSTREAM-DEPENDENCY",
+        title="Upstream dependency failure",
+        content=(
+            "Symptoms: upstream request timeout, upstream HTTP 503 responses, failures "
+            "limited to calls to a dependency while the service itself is healthy.\n"
+            "Checks: dependency health and status page; circuit breaker state.\n"
+            "Remediation: do not restart or roll back the calling service; escalate to the "
+            "team that owns the dependency and enable graceful degradation."
+        ),
+    ),
 ]
 
 SERVICE_DEPENDENCIES = {
@@ -69,6 +92,41 @@ SERVICE_DEPENDENCIES = {
             description="Redis cache storing user profiles with a 5 minute TTL.",
         ),
     ],
+    "checkout-service": [
+        Dependency(
+            target="checkout-db",
+            relation="depends on",
+            description="PostgreSQL database accessed through a connection pool (max 20 connections).",
+        ),
+    ],
+    "order-service": [
+        Dependency(
+            target="orders-queue",
+            relation="consumes",
+            description="Kafka topic with order events processed in memory-buffered batches.",
+        ),
+    ],
+    "inventory-service": [
+        Dependency(
+            target="warehouse-api",
+            relation="calls",
+            description="External warehouse API providing stock levels; 5 second request timeout.",
+        ),
+    ],
+    "auth-service": [
+        Dependency(
+            target="auth-db",
+            relation="depends on",
+            description="PostgreSQL session database accessed through a connection pool (max 50 connections).",
+        ),
+    ],
+    "notification-service": [
+        Dependency(
+            target="smtp-relay",
+            relation="calls",
+            description="Third-party SMTP relay used to deliver email notifications.",
+        ),
+    ],
 }
 
 HISTORICAL_INCIDENTS = [
@@ -82,6 +140,28 @@ HISTORICAL_INCIDENTS = [
         remediation=["Rolled back deployment"],
         outcome="Resolved after rollback",
         resolved_at=datetime(2026, 9, 14, tzinfo=timezone.utc),
+    ),
+    IncidentMemory(
+        tenant_id=DEMO_TENANT,
+        incident_id="INC-2210",
+        service_name="order-service",
+        symptoms=["OutOfMemoryError Java heap space", "Containers OOMKilled"],
+        root_cause="Memory leak in order batch processing introduced by a release",
+        evidence=["Heap usage grew linearly after deployment", "OOMKilled restarts every 20 minutes"],
+        remediation=["Restarted service", "Rolled back leaking release"],
+        outcome="Resolved after restart and rollback",
+        resolved_at=datetime(2026, 7, 2, tzinfo=timezone.utc),
+    ),
+    IncidentMemory(
+        tenant_id=DEMO_TENANT,
+        incident_id="INC-2650",
+        service_name="inventory-service",
+        symptoms=["Upstream warehouse-api request timeout", "Upstream returned HTTP 503"],
+        root_cause="Warehouse API provider outage",
+        evidence=["Provider status page reported an outage", "Only warehouse calls failed"],
+        remediation=["Escalated to provider", "Served cached stock levels"],
+        outcome="Resolved by provider",
+        resolved_at=datetime(2026, 8, 21, tzinfo=timezone.utc),
     ),
 ]
 

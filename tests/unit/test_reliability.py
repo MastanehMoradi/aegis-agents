@@ -4,6 +4,8 @@ import pytest
 
 from aegis.reliability.budgets import BudgetExceededError, TenantQuota, TenantQuotaExceeded, TenantQuotaService, TokenBudget
 from aegis.reliability.circuit_breaker import CircuitBreaker, CircuitOpenError, CircuitState
+from aegis.reliability import rate_limiter as rate_limiter_module
+from aegis.reliability.rate_limiter import AsyncRateLimiter
 from aegis.reliability.resilience import ReliabilityPolicy, ResilientExecutor
 from aegis.reliability.retry import retry_async
 from aegis.reliability.timeouts import OperationTimeoutError, with_timeout
@@ -114,3 +116,54 @@ def test_tenant_quota_denies_when_window_exhausted():
     with pytest.raises(TenantQuotaExceeded):
         service.reserve("tenant-a", 800)
     assert service.reserve("tenant-b", 800)
+
+
+async def test_rate_limiter_allows_burst_then_waits_for_refill(monkeypatch):
+    now = [0.0]
+    waits = []
+
+    async def fake_sleep(seconds):
+        waits.append(seconds)
+        now[0] += seconds
+
+    monkeypatch.setattr(rate_limiter_module.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(rate_limiter_module.asyncio, "sleep", fake_sleep)
+    limiter = AsyncRateLimiter(requests_per_minute=60)
+
+    for _ in range(60):
+        await limiter.acquire()
+    assert waits == []
+
+    await limiter.acquire()
+    assert waits == [pytest.approx(1.0)]
+
+
+async def test_executor_caps_concurrent_calls():
+    executor = ResilientExecutor(ReliabilityPolicy(max_concurrent=2, timeout_seconds=None))
+    active, peak = 0, 0
+
+    async def call():
+        nonlocal active, peak
+        active += 1
+        peak = max(peak, active)
+        await asyncio.sleep(0.01)
+        active -= 1
+
+    await asyncio.gather(*(executor.run(call) for _ in range(6)))
+
+    assert peak == 2
+
+
+async def test_executor_retries_timeouts_then_gives_up():
+    executor = ResilientExecutor(
+        ReliabilityPolicy(timeout_seconds=0.01, max_attempts=2, base_delay_seconds=0, max_delay_seconds=0)
+    )
+    attempts = []
+
+    async def hang():
+        attempts.append(1)
+        await asyncio.sleep(1)
+
+    with pytest.raises(OperationTimeoutError):
+        await executor.run(hang)
+    assert len(attempts) == 2

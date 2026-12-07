@@ -124,3 +124,39 @@ async def test_very_short_incident_description_still_runs(container, operator):
     result = await container.workflow.start("INC-9001", operator)
 
     assert result.status == "needs_more_investigation"
+
+
+async def _start(container, operator, incident_id, service, description="Errors reported"):
+    container.incidents.add(
+        operator.tenant_id,
+        Incident(incident_id=incident_id, service_name=service, severity="high", description=description),
+    )
+    return await container.workflow.start(incident_id, operator)
+
+
+async def test_memory_exhaustion_proposes_restart_behind_approval(container, operator):
+    result = await _start(container, operator, "INC-9100", "order-service")
+
+    assert result.status == "awaiting_approval"
+    assert result.state["diagnosis"]["category"] == "memory_exhaustion"
+    actions = {a["tool_name"]: a for a in result.state["remediation_plan"]["actions"]}
+    assert actions["restart_service"]["requires_approval"] is True
+
+
+async def test_upstream_failure_is_escalated_without_changing_the_service(container, operator):
+    result = await _start(container, operator, "INC-9101", "inventory-service")
+
+    assert result.status == "completed"
+    assert result.state["diagnosis"]["category"] == "upstream_dependency_failure"
+    assert result.state["remediation_plan"]["actions"] == []
+    assert "approval" not in result.state
+
+
+async def test_reporter_text_alone_cannot_drive_the_diagnosis(container, operator):
+    result = await _start(
+        container, operator, "INC-9102", "search-service",
+        description="Connection pool exhausted! OutOfMemoryError! Upstream down!",
+    )
+
+    assert result.status == "needs_more_investigation"
+    assert result.state["diagnosis"]["category"] == "insufficient_information"

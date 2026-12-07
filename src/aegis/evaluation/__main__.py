@@ -1,6 +1,7 @@
 """Evaluation runner + release gate.
 
-    python -m aegis.evaluation --offline --dataset datasets/evaluation/smoke/incident_eval.jsonl
+    python -m aegis.evaluation --offline --dataset datasets/evaluation/core/incident_eval.jsonl \
+        --report docs/results/evaluation-core.md
 
 Exits non-zero when the release gate fails, so CI can block the release.
 """
@@ -27,6 +28,7 @@ from aegis.evaluation.experiment import (
 )
 from aegis.evaluation.judge import LLMDiagnosisJudge
 from aegis.evaluation.release_gate import GateThresholds, ReleaseGate, compare_summaries
+from aegis.evaluation.report import render_evaluation_report
 from aegis.evaluation.runner import EvaluationRunner
 from aegis.evaluation.schemas import ExperimentRecord
 from aegis.evaluation.target import WorkflowEvaluationTarget
@@ -49,12 +51,13 @@ def _git_commit() -> str | None:
 
 def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Run the Aegis evaluation suite and release gate.")
-    parser.add_argument("--dataset", default="datasets/evaluation/smoke/incident_eval.jsonl")
+    parser.add_argument("--dataset", default="datasets/evaluation/core/incident_eval.jsonl")
     parser.add_argument("--config", default="config/evaluation.yaml")
     parser.add_argument("--output", default="experiments/results")
     parser.add_argument("--baseline", help="Summary JSON of a previous experiment to compare against.")
     parser.add_argument("--name", default="ci")
     parser.add_argument("--offline", action="store_true")
+    parser.add_argument("--report", help="Also write a Markdown report to this path.")
     return parser.parse_args(argv)
 
 
@@ -102,7 +105,15 @@ async def async_main(argv: list[str] | None = None) -> int:
     summary = summarize_experiment(experiment)
 
     baseline = load_experiment_summary(args.baseline) if args.baseline else None
-    gate = ReleaseGate(GateThresholds.from_yaml(args.config)).evaluate(summary, baseline)
+    thresholds = GateThresholds.from_yaml(args.config)
+    gate = ReleaseGate(thresholds).evaluate(summary, baseline)
+
+    if args.report:
+        report_path = Path(args.report)
+        report_path.parent.mkdir(parents=True, exist_ok=True)
+        report_path.write_text(
+            render_evaluation_report(experiment, cases, thresholds, gate), encoding="utf-8"
+        )
 
     print(json.dumps(summary, indent=2))
     if baseline is not None:
